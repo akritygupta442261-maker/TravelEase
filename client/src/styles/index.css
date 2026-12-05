@@ -1,0 +1,215 @@
+@import './design-tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: var(--te-font-sans);
+    background-color: var(--te-ivory-100);
+    color: var(--te-ink-900);
+    scroll-behavior: smooth;
+    transition: background-color 0.35s ease, color 0.35s ease;
+  }
+
+  html.dark {
+    background-color: #061815;
+    color: #faf7f2;
+    color-scheme: dark;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  .font-editorial {
+    font-family: var(--te-font-serif);
+    letter-spacing: -0.015em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--te-gold-500);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .te-container {
+    @apply mx-auto w-full max-w-[1340px] px-5 sm:px-8 lg:px-12;
+  }
+
+  .te-section-pad {
+    @apply py-20 sm:py-24 lg:py-32;
+  }
+
+  .te-eyebrow {
+    @apply inline-flex items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.26em] text-gold-600;
+  }
+
+  .te-eyebrow-light {
+    @apply inline-flex items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.26em] text-gold-300;
+  }
+
+  .te-glass-dark {
+    background: var(--te-glass-dark);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .te-glass-light {
+    background: var(--te-glass-light);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(11, 43, 38, 0.09);
+  }
+
+  .te-card-hover {
+    transition: transform 0.55s var(--te-ease-luxury), box-shadow 0.55s var(--te-ease-luxury);
+  }
+
+  .te-card-hover:hover {
+    transform: translateY(-6px);
+    box-shadow: var(--te-shadow-editorial);
+  }
+
+  .te-hairline-gold {
+    background: linear-gradient(90deg, transparent, rgba(201, 164, 97, 0.55), transparent);
+    height: 1px;
+  }
+}
+
+/* ============================================================================
+   GLOBAL DARK MODE EDITORIAL THEME OVERRIDES
+   Preserves dark hero/footer/cards while transitioning light ivory/sand/ink surfaces
+   ============================================================================ */
+html.dark body {
+  background-color: #061815;
+  color: #faf7f2;
+}
+
+html.dark .bg-ivory-100,
+html.dark .bg-ivory-100\/90 {
+  background-color: #071c18 !important;
+}
+
+html.dark .bg-ivory-50 {
+  background-color: #0c2621 !important;
+}
+
+html.dark .bg-sand-100,
+html.dark .bg-sand-100\/80,
+html.dark .bg-sand-100\/75,
+html.dark .bg-sand-100\/70,
+html.dark .bg-sand-100\/65,
+html.dark .bg-sand-100\/60 {
+  background-color: #10312b !important;
+}
+
+html.dark .bg-sand-200 {
+  background-color: #164038 !important;
+}
+
+html.dark .text-ocean-950:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500) {
+  color: #faf7f2 !important;
+}
+
+html.dark .text-ocean-900:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500) {
+  color: #e4cd9e !important;
+}
+
+html.dark .text-ocean-800 {
+  color: #d4b475 !important;
+}
+
+html.dark .text-ocean-700 {
+  color: #d4b475 !important;
+}
+
+html.dark .text-ink-900 {
+  color: #faf7f2 !important;
+}
+
+html.dark .text-ink-700 {
+  color: #d6e0dc !important;
+}
+
+html.dark .text-ink-600 {
+  color: #b7c7c2 !important;
+}
+
+html.dark .text-ink-500 {
+  color: #9cb0aa !important;
+}
+
+html.dark .text-ink-400 {
+  color: #829992 !important;
+}
+
+html.dark .border-ink-900\/10,
+html.dark .border-ink-900\/15,
+html.dark .border-ocean-900\/20 {
+  border-color: rgba(250, 247, 242, 0.14) !important;
+}
+
+html.dark .bg-ocean-900.text-ivory-50,
+html.dark button.bg-ocean-900,
+html.dark a.bg-ocean-900 {
+  background-color: #d4b475 !important;
+  color: #061b18 !important;
+}
+
+html.dark .bg-ocean-900.text-ivory-50:hover,
+html.dark button.bg-ocean-900:hover,
+html.dark a.bg-ocean-900:hover {
+  background-color: #e4cd9e !important;
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+  color-scheme: dark;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--te-ivory-100);
+}
+
+html.dark ::-webkit-scrollbar-track {
+  background: #061815;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c5bdb0;
+  border-radius: 9999px;
+  border: 2px solid var(--te-ivory-100);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: #1a5248;
+  border: 2px solid #061815;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--te-ocean-800);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

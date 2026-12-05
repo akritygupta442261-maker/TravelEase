@@ -1,0 +1,24 @@
+:root {
+  --te-ocean-950: #061b18;
+  --te-ocean-900: #0b2b26;
+  --te-ocean-800: #123d36;
+  --te-ocean-700: #1a5248;
+  --te-ivory-50: #fdfbf7;
+  --te-ivory-100: #faf7f2;
+  --te-sand-100: #efe8dc;
+  --te-sand-200: #e5dac7;
+  --te-gold-300: #e4cd9e;
+  --te-gold-400: #d4b475;
+  --te-gold-500: #c9a461;
+  --te-gold-600: #a98342;
+  --te-ink-900: #131e1b;
+  --te-ink-700: #2d3c38;
+  --te-ink-500: #5a6b66;
+  --te-glass-dark: rgba(11, 43, 38, 0.62);
+  --te-glass-light: rgba(250, 247, 242, 0.84);
+  --te-shadow-editorial: 0 24px 60px -15px rgba(11, 43, 38, 0.14);
+  --te-shadow-glass: 0 18px 48px -14px rgba(6, 27, 24, 0.45);
+  --te-font-serif: 'Cormorant Garamond', 'Playfair Display', Georgia, serif;
+  --te-font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --te-ease-luxury: cubic-bezier(0.22, 1, 0.36, 1);
+}
