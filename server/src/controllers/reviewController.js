@@ -22,14 +22,24 @@ function computeDistribution(reviews) {
 
 async function recalculateTargetStats({ destinationId, packageId }) {
   if (destinationId && mongoose.isValidObjectId(destinationId)) {
-    const list = await Review.find({ destination: destinationId }).select('rating').lean();
+    const list = await Review.find({
+      destination: destinationId,
+      verificationStatus: { $ne: 'Rejected' },
+    })
+      .select('rating')
+      .lean();
     if (list.length > 0) {
       const avg = Number((list.reduce((s, r) => s + r.rating, 0) / list.length).toFixed(2));
       await Destination.findByIdAndUpdate(destinationId, { rating: avg, reviewCount: list.length });
     }
   }
   if (packageId && mongoose.isValidObjectId(packageId)) {
-    const list = await Review.find({ package: packageId }).select('rating').lean();
+    const list = await Review.find({
+      package: packageId,
+      verificationStatus: { $ne: 'Rejected' },
+    })
+      .select('rating')
+      .lean();
     if (list.length > 0) {
       const avg = Number((list.reduce((s, r) => s + r.rating, 0) / list.length).toFixed(2));
       await Package.findByIdAndUpdate(packageId, { rating: avg, reviewsCount: list.length });
@@ -39,7 +49,7 @@ async function recalculateTargetStats({ destinationId, packageId }) {
 
 export const getReviews = asyncHandler(async (req, res) => {
   const { destinationId, packageId } = req.query;
-  const filter = {};
+  const filter = { verificationStatus: { $ne: 'Rejected' } };
   if (destinationId && mongoose.isValidObjectId(destinationId)) filter.destination = destinationId;
   if (packageId && mongoose.isValidObjectId(packageId)) filter.package = packageId;
 
@@ -84,6 +94,7 @@ export const createReview = asyncHandler(async (req, res) => {
     tripType: tripType || 'Curated Journey',
     photos: photos || [],
     isVerified: verified,
+    verificationStatus: verified ? 'Verified' : 'Pending',
   });
 
   await recalculateTargetStats({ destinationId, packageId });

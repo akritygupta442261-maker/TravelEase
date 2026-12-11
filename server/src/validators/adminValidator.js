@@ -43,7 +43,7 @@ export const adminPackageSchema = z.object({
   durationDays: z.coerce.number().int().min(1).max(60),
   duration: z.string().trim().min(3).max(60),
   price: z.coerce.number().min(1000),
-  maxTravelers: z.coerce.number().int().min(1).max(20).default(6),
+  maxTravelers: z.coerce.number().int().min(1).max(50).default(6),
   badge: z.string().trim().default('Curated Edition'),
   category: z.enum(CATEGORIES),
   image: z.string().trim().url(),
@@ -52,6 +52,10 @@ export const adminPackageSchema = z.object({
   transportation: z.string().trim().min(5),
   meals: z.string().trim().min(3),
   cancellationPolicy: z.string().trim().min(5),
+  activities: z.array(z.string().trim().min(1)).optional().default([]),
+  includedServices: z.array(z.string().trim().min(1)).optional().default([]),
+  excludedServices: z.array(z.string().trim().min(1)).optional().default([]),
+  availableDates: z.array(z.string().trim().min(1)).optional().default([]),
   isTrending: z.boolean().optional().default(false),
   isAvailable: z.boolean().optional().default(true),
 });
@@ -59,12 +63,23 @@ export const adminPackageSchema = z.object({
 export const adminUpdatePackageSchema = adminPackageSchema.partial();
 
 export const adminBookingStatusSchema = z.object({
-  status: z.enum(['Pending', 'Confirmed', 'Cancelled', 'Completed']),
+  status: z.enum(['Pending', 'PENDING_PAYMENT', 'Confirmed', 'Cancelled', 'Completed']),
+  reason: z.string().trim().max(300).optional().default(''),
+});
+
+export const adminReviewModerationSchema = z.object({
+  status: z.enum(['Pending', 'Verified', 'Rejected']),
+  note: z.string().trim().max(300).optional().default(''),
 });
 
 export const adminUpdateUserSchema = z.object({
   role: z.enum(['user', 'admin']).optional(),
   isActive: z.boolean().optional(),
+  reason: z.string().trim().max(300).optional().default(''),
+});
+
+export const adminPaymentNoteSchema = z.object({
+  note: z.string().trim().max(1000).optional().default(''),
 });
 
 export const adminCouponSchema = z.object({

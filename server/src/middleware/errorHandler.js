@@ -23,6 +23,12 @@ export function errorHandler(err, _req, res, _next) {
     statusCode = 409;
     const field = Object.keys(err.keyPattern || {})[0] || 'field';
     message = `Duplicate value for ${field}`;
+  } else if (
+    err.name === 'MongooseServerSelectionError' ||
+    (err.message && err.message.includes('buffering timed out'))
+  ) {
+    statusCode = 503;
+    message = 'Database service is unavailable. Please verify MongoDB connectivity and try again.';
   }
 
   const payload = { success: false, message };

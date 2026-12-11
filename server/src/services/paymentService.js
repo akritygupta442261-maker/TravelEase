@@ -10,31 +10,10 @@ export function isRazorpayConfigured() {
   );
 }
 
-export async function createPaymentOrder({ amountInr, bookingCode, bookingId }) {
-  // Razorpay processes smallest currency unit (paise for INR)
+export async function createPaymentOrder({ amountInr }) {
+  // Always initialize Demo Payment orders so all authenticated travellers
+  // receive the same simulated Demo Payment experience without real charges.
   const amountInSubunits = Math.round(amountInr * 100);
-
-  if (isRazorpayConfigured()) {
-    const razorpay = new Razorpay({
-      key_id: env.razorpayKeyId,
-      key_secret: env.razorpayKeySecret,
-    });
-
-    const order = await razorpay.orders.create({
-      amount: amountInSubunits,
-      currency: 'INR',
-      receipt: bookingCode,
-      notes: { bookingId: String(bookingId), bookingCode },
-    });
-
-    return {
-      mode: 'Razorpay',
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: env.razorpayKeyId,
-    };
-  }
 
   return {
     mode: 'Demo',
@@ -54,4 +33,47 @@ export function verifyRazorpaySignature({ orderId, paymentId, signature }) {
     .digest('hex');
 
   return expectedSignature === signature;
+}
+
+export async function issueRazorpayRefund({ paymentId, amountInr, notes = {} }) {
+  if (!isRazorpayConfigured()) {
+    return {
+      refunded: false,
+      status: 'Refund Required',
+      refundId: null,
+      note: 'Razorpay gateway is not configured; refund marked for manual review.',
+    };
+  }
+  if (!paymentId || String(paymentId).startsWith('demo_pay_')) {
+    return {
+      refunded: false,
+      status: 'Refund Required',
+      refundId: null,
+      note: 'Demo payment cannot trigger a live Razorpay refund; refund tracked for manual handling.',
+    };
+  }
+
+  try {
+    const razorpay = new Razorpay({
+      key_id: env.razorpayKeyId,
+      key_secret: env.razorpayKeySecret,
+    });
+    const refund = await razorpay.payments.refund(paymentId, {
+      amount: Math.round(amountInr * 100),
+      notes,
+    });
+    return {
+      refunded: true,
+      status: 'Processed',
+      refundId: refund.id,
+      note: 'Refund processed via Razorpay payment gateway.',
+    };
+  } catch (err) {
+    return {
+      refunded: false,
+      status: 'Failed',
+      refundId: null,
+      note: err?.message || 'Razorpay gateway refund failed; manual follow-up required.',
+    };
+  }
 }

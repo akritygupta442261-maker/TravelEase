@@ -84,17 +84,21 @@
    GLOBAL DARK MODE EDITORIAL THEME OVERRIDES
    Preserves dark hero/footer/cards while transitioning light ivory/sand/ink surfaces
    ============================================================================ */
-html.dark body {
+html.dark body,
+.te-admin-shell {
   background-color: #061815;
   color: #faf7f2;
 }
 
 html.dark .bg-ivory-100,
-html.dark .bg-ivory-100\/90 {
+html.dark .bg-ivory-100\/90,
+.te-admin-shell .bg-ivory-100,
+.te-admin-shell .bg-ivory-100\/90 {
   background-color: #071c18 !important;
 }
 
-html.dark .bg-ivory-50 {
+html.dark .bg-ivory-50,
+.te-admin-shell .bg-ivory-50 {
   background-color: #0c2621 !important;
 }
 
@@ -103,73 +107,125 @@ html.dark .bg-sand-100\/80,
 html.dark .bg-sand-100\/75,
 html.dark .bg-sand-100\/70,
 html.dark .bg-sand-100\/65,
-html.dark .bg-sand-100\/60 {
+html.dark .bg-sand-100\/60,
+.te-admin-shell .bg-sand-100,
+.te-admin-shell .bg-sand-100\/80,
+.te-admin-shell .bg-sand-100\/75,
+.te-admin-shell .bg-sand-100\/70,
+.te-admin-shell .bg-sand-100\/65,
+.te-admin-shell .bg-sand-100\/60,
+.te-admin-shell .bg-sand-100\/50 {
   background-color: #10312b !important;
 }
 
-html.dark .bg-sand-200 {
+html.dark .bg-sand-200,
+.te-admin-shell .bg-sand-200,
+.te-admin-shell .bg-sand-200\/80 {
   background-color: #164038 !important;
 }
 
-html.dark .text-ocean-950:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500) {
+html.dark .text-ocean-950:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500),
+.te-admin-shell .text-ocean-950:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500) {
   color: #faf7f2 !important;
 }
 
-html.dark .text-ocean-900:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500) {
+html.dark .text-ocean-900:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500),
+.te-admin-shell .text-ocean-900:not(.bg-gold-400):not(.bg-gold-300):not(.bg-gold-500) {
   color: #e4cd9e !important;
 }
 
-html.dark .text-ocean-800 {
+html.dark .text-ocean-800,
+.te-admin-shell .text-ocean-800 {
   color: #d4b475 !important;
 }
 
-html.dark .text-ocean-700 {
+html.dark .text-ocean-700,
+.te-admin-shell .text-ocean-700 {
   color: #d4b475 !important;
 }
 
-html.dark .text-ink-900 {
+html.dark .text-ink-900,
+.te-admin-shell .text-ink-900 {
   color: #faf7f2 !important;
 }
 
-html.dark .text-ink-700 {
+html.dark .text-ink-700,
+.te-admin-shell .text-ink-700 {
   color: #d6e0dc !important;
 }
 
-html.dark .text-ink-600 {
+html.dark .text-ink-600,
+.te-admin-shell .text-ink-600 {
   color: #b7c7c2 !important;
 }
 
-html.dark .text-ink-500 {
+html.dark .text-ink-500,
+.te-admin-shell .text-ink-500 {
   color: #9cb0aa !important;
 }
 
-html.dark .text-ink-400 {
+html.dark .text-ink-400,
+.te-admin-shell .text-ink-400 {
   color: #829992 !important;
 }
 
 html.dark .border-ink-900\/10,
 html.dark .border-ink-900\/15,
-html.dark .border-ocean-900\/20 {
+html.dark .border-ocean-900\/20,
+.te-admin-shell .border-ink-900\/10,
+.te-admin-shell .border-ink-900\/15,
+.te-admin-shell .border-ocean-900\/20 {
   border-color: rgba(250, 247, 242, 0.14) !important;
 }
 
 html.dark .bg-ocean-900.text-ivory-50,
 html.dark button.bg-ocean-900,
-html.dark a.bg-ocean-900 {
+html.dark a.bg-ocean-900,
+.te-admin-shell .bg-ocean-900.text-ivory-50,
+.te-admin-shell button.bg-ocean-900,
+.te-admin-shell a.bg-ocean-900 {
   background-color: #d4b475 !important;
   color: #061b18 !important;
 }
 
 html.dark .bg-ocean-900.text-ivory-50:hover,
 html.dark button.bg-ocean-900:hover,
-html.dark a.bg-ocean-900:hover {
+html.dark a.bg-ocean-900:hover,
+.te-admin-shell .bg-ocean-900.text-ivory-50:hover,
+.te-admin-shell button.bg-ocean-900:hover,
+.te-admin-shell a.bg-ocean-900:hover {
   background-color: #e4cd9e !important;
 }
 
 html.dark input,
 html.dark select,
-html.dark textarea {
+html.dark textarea,
+.te-admin-shell input,
+.te-admin-shell select,
+.te-admin-shell textarea {
   color-scheme: dark;
+}
+
+.te-admin-shell .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.15) !important;
+}
+.te-admin-shell .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+}
+.te-admin-shell .bg-red-50,
+.te-admin-shell .bg-red-50\/70 {
+  background-color: rgba(239, 68, 68, 0.15) !important;
+}
+.te-admin-shell .text-emerald-700,
+.te-admin-shell .text-emerald-800 {
+  color: #6ee7b7 !important;
+}
+.te-admin-shell .text-red-700,
+.te-admin-shell .text-red-900 {
+  color: #fca5a5 !important;
+}
+.te-admin-shell .text-amber-800 {
+  color: #fcd34d !important;
 }
 
 /* Custom subtle scrollbars */

@@ -32,10 +32,12 @@ const bookingSchema = new mongoose.Schema(
     couponCode: { type: String, uppercase: true, default: null },
     status: {
       type: String,
-      enum: ['Pending', 'Confirmed', 'Cancelled', 'Completed'],
+      enum: ['Pending', 'PENDING_PAYMENT', 'Confirmed', 'Cancelled', 'Completed'],
       default: 'Pending',
       index: true,
     },
+    expiresAt: { type: Date, default: null },
+    confirmedAt: { type: Date, default: null },
     paymentStatus: {
       type: String,
       enum: ['Pending', 'Paid', 'Failed', 'Refunded'],
@@ -43,10 +45,35 @@ const bookingSchema = new mongoose.Schema(
       index: true,
     },
     paymentMode: { type: String, enum: ['Razorpay', 'Demo'], default: 'Demo' },
+    paymentMethod: { type: String, enum: ['Demo QR', 'Demo Card', 'Razorpay'], default: 'Demo QR' },
+    paymentNotes: { type: String, trim: true, maxlength: 1000, default: '' },
     razorpayOrderId: { type: String, default: null },
     razorpayPaymentId: { type: String, default: null },
+    ticketId: { type: String, default: null, uppercase: true, trim: true, index: true },
+    ticketIssuedAt: { type: Date, default: null },
     cancellationReason: { type: String, default: '' },
     cancelledAt: { type: Date, default: null },
+    refundDetails: {
+      status: {
+        type: String,
+        enum: ['None', 'Refund Required', 'Processed', 'Failed'],
+        default: 'None',
+      },
+      refundId: { type: String, default: null },
+      requestedAt: { type: Date, default: null },
+      processedAt: { type: Date, default: null },
+      note: { type: String, default: '' },
+    },
+    statusHistory: [
+      {
+        status: { type: String, required: true },
+        note: { type: String, default: '' },
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        updatedByName: { type: String, default: 'System' },
+        updatedByRole: { type: String, default: 'system' },
+        timestamp: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

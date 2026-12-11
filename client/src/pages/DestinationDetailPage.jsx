@@ -30,9 +30,13 @@ export default function DestinationDetailPage() {
       targetId: destination._id || destination.id,
       targetSlug: destination.slug,
       targetName: `${destination.name}, ${destination.country}`,
+      metadata: {
+        country: destination.country,
+        image: destination.image,
+      },
       user,
     });
-  }, [destination?.slug, user]);
+  }, [destination?.slug, destination?.country, destination?.image, destination?._id, destination?.id, destination?.name, user]);
   const saved = isSaved(destination.id);
   const relatedPackages = PACKAGES.filter((p) => p.destinationSlug === destination.slug || p.destination.toLowerCase().includes(destination.name.toLowerCase()));
 

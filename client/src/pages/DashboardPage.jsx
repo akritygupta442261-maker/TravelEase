@@ -1,33 +1,52 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CalendarCheck, Heart, KeyRound, MessageSquare, Settings, Sparkles, User } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Bookmark, CalendarCheck, Compass, Heart, KeyRound, MessageSquare, Settings, Sparkles, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useWishlist } from '../context/WishlistContext';
 import { useToast } from '../context/ToastContext';
 import { DESTINATIONS } from '../data/catalogData';
 import { cancelBookingRecord, fetchMyBookings } from '../services/bookingService';
+import { fetchMyDestinationsActivity, removeMyDestinationActivity } from '../services/activityService';
 import { fetchMyReviews, removeReview } from '../services/reviewService';
 import DestinationCard from '../components/DestinationCard';
 import DashboardBookingSections, { isConfirmedPaidBooking, isSavedPendingBooking } from '../components/DashboardBookingSections';
+import DashboardMyDestinations from '../components/DashboardMyDestinations';
 import ReviewCard from '../components/ReviewCard';
 import Modal from '../components/Modal';
 
 const TABS = [
   { id: 'overview', label: 'Overview & Wishlist', icon: Heart },
+  { id: 'saved-bookings', label: 'My Saved Bookings', icon: Bookmark },
   { id: 'bookings', label: 'Trips & Bookings', icon: CalendarCheck },
+  { id: 'destinations', label: 'My Destinations', icon: Compass },
   { id: 'reviews', label: 'My Reviews', icon: MessageSquare },
   { id: 'settings', label: 'Profile & Security', icon: Settings },
 ];
+
+const VALID_TABS = new Set(TABS.map((t) => t.id));
 
 export default function DashboardPage() {
   const { user, updateProfile, changePassword } = useAuth();
   const { savedIds } = useWishlist();
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramTab = searchParams.get('tab');
+  const activeTab = paramTab && VALID_TABS.has(paramTab) ? paramTab : 'overview';
+  const setActiveTab = (nextTab) => {
+    if (!VALID_TABS.has(nextTab)) return;
+    setSearchParams({ tab: nextTab });
+  };
 
   const isDemo = Boolean(user?.isDemoSession);
   const [bookings, setBookings] = useState([]);
   const [myReviews, setMyReviews] = useState([]);
+  const [destActivity, setDestActivity] = useState({
+    recentlyViewed: [],
+    savedDestinations: [],
+    packageSelected: [],
+    bookedDestinations: [],
+  });
+  const [loadingDestActivity, setLoadingDestActivity] = useState(true);
   const [loadingBookings, setLoadingBookings] = useState(true);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -46,12 +65,40 @@ export default function DashboardPage() {
 
   const savedDestinations = DESTINATIONS.filter((d) => savedIds.includes(d.id));
 
+  const refreshDestinationActivity = useCallback(
+    async (currentBookings) => {
+      try {
+        const data = await fetchMyDestinationsActivity({
+          savedIds,
+          bookings: currentBookings,
+          isDemo,
+        });
+        setDestActivity(data);
+      } catch {
+        // Keep current activity state
+      } finally {
+        setLoadingDestActivity(false);
+      }
+    },
+    [savedIds, isDemo]
+  );
+
   useEffect(() => {
     let active = true;
-    fetchMyBookings({ isDemo }).then((list) => { if (active) setBookings(list); }).catch(() => {}).finally(() => { if (active) setLoadingBookings(false); });
+    fetchMyBookings({ isDemo })
+      .then((list) => {
+        if (active) {
+          setBookings(list);
+          refreshDestinationActivity(list);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingBookings(false);
+      });
     fetchMyReviews({ isDemo, userId: user?.id }).then((list) => { if (active) setMyReviews(list); }).catch(() => {});
     return () => { active = false; };
-  }, [isDemo, user?.id]);
+  }, [isDemo, user?.id, refreshDestinationActivity]);
 
   const handleSaveProfile = async (event) => {
     event.preventDefault();
@@ -193,14 +240,52 @@ export default function DashboardPage() {
             </div>
           )}
 
+          {activeTab === 'saved-bookings' && (
+            <DashboardBookingSections
+              bookings={bookings}
+              loading={loadingBookings}
+              isDemo={isDemo}
+              showSaved
+              showConfirmed={false}
+              onBookingUpdated={handleBookingUpdated}
+              onRequestCancel={setCancelTarget}
+              onNotify={showToast}
+            />
+          )}
+
           {activeTab === 'bookings' && (
             <DashboardBookingSections
               bookings={bookings}
               loading={loadingBookings}
               isDemo={isDemo}
+              showPaymentHistory
               onBookingUpdated={handleBookingUpdated}
               onRequestCancel={setCancelTarget}
               onNotify={showToast}
+            />
+          )}
+
+          {activeTab === 'destinations' && (
+            <DashboardMyDestinations
+              summary={destActivity}
+              loading={loadingDestActivity}
+              onRemoveActivity={async (item) => {
+                try {
+                  await removeMyDestinationActivity(item, { isDemo });
+                  await refreshDestinationActivity(bookings);
+                  showToast({
+                    type: 'info',
+                    title: 'Activity Removed',
+                    description: `${item.name} removed from your activity list.`,
+                  });
+                } catch (err) {
+                  showToast({
+                    type: 'error',
+                    title: 'Could not remove activity',
+                    description: err.message,
+                  });
+                }
+              }}
             />
           )}
 

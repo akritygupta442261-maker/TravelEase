@@ -13,6 +13,15 @@ const reviewSchema = new mongoose.Schema(
     tripType: { type: String, default: 'Curated Journey' },
     photos: [{ type: String }],
     isVerified: { type: Boolean, default: false },
+    verificationStatus: {
+      type: String,
+      enum: ['Pending', 'Verified', 'Rejected'],
+      default: 'Pending',
+      index: true,
+    },
+    moderatedAt: { type: Date, default: null },
+    moderatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    moderationNote: { type: String, trim: true, maxlength: 300, default: '' },
   },
   { timestamps: true }
 );

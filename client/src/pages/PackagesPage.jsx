@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import PackageCard from '../components/PackageCard';
 import { PACKAGES } from '../data/catalogData';
+import { fetchPackages } from '../services/catalogService';
 import { formatCurrency } from '../utils/formatters';
 
 const PAGE_SIZE = 5;
 
 export default function PackagesPage() {
+  const [packagesList, setPackagesList] = useState(PACKAGES);
   const [query, setQuery] = useState('');
   const [destinationFilter, setDestinationFilter] = useState('All');
   const [durationFilter, setDurationFilter] = useState('All');
@@ -14,18 +16,41 @@ export default function PackagesPage() {
   const [sortBy, setSortBy] = useState('featured');
   const [page, setPage] = useState(1);
 
-  const destinationsList = useMemo(() => Array.from(new Set(PACKAGES.map((p) => p.destination))).sort(), []);
+  useEffect(() => {
+    let mounted = true;
+    fetchPackages({ limit: 100 }).then(({ items }) => {
+      if (mounted && Array.isArray(items) && items.length > 0) {
+        setPackagesList(items.filter((p) => p.isAvailable !== false));
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const getDestLabel = (pkg) =>
+    pkg.destinationName ||
+    (typeof pkg.destination === 'object'
+      ? `${pkg.destination?.name || ''}${pkg.destination?.country ? `, ${pkg.destination.country}` : ''}`
+      : pkg.destination) ||
+    '';
+
+  const destinationsList = useMemo(
+    () => Array.from(new Set(packagesList.map((p) => getDestLabel(p)).filter(Boolean))).sort(),
+    [packagesList]
+  );
 
   const filteredPackages = useMemo(() => {
-    const matches = PACKAGES.filter((pkg) => {
-      if (destinationFilter !== 'All' && pkg.destination !== destinationFilter) return false;
+    const matches = packagesList.filter((pkg) => {
+      const destLabel = getDestLabel(pkg);
+      if (destinationFilter !== 'All' && destLabel !== destinationFilter) return false;
       if (pkg.price > maxPrice) return false;
       if (durationFilter === 'short' && pkg.durationDays > 5) return false;
       if (durationFilter === 'medium' && (pkg.durationDays < 6 || pkg.durationDays > 7)) return false;
       if (durationFilter === 'long' && pkg.durationDays < 8) return false;
       if (query.trim()) {
         const needle = query.toLowerCase();
-        const hay = `${pkg.title} ${pkg.destination} ${pkg.category} ${pkg.description}`.toLowerCase();
+        const hay = `${pkg.title} ${destLabel} ${pkg.category} ${pkg.description}`.toLowerCase();
         if (!hay.includes(needle)) return false;
       }
       return true;
@@ -36,7 +61,7 @@ export default function PackagesPage() {
     if (sortBy === 'duration') return [...matches].sort((a, b) => a.durationDays - b.durationDays);
     if (sortBy === 'rating') return [...matches].sort((a, b) => b.rating - a.rating);
     return matches;
-  }, [query, destinationFilter, durationFilter, maxPrice, sortBy]);
+  }, [packagesList, query, destinationFilter, durationFilter, maxPrice, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredPackages.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -104,7 +129,7 @@ export default function PackagesPage() {
           </div>
         ) : (
           <div className="mt-10 space-y-7">
-            {pagedPackages.map((pkg, idx) => <PackageCard key={pkg.id} pkg={pkg} index={idx} />)}
+            {pagedPackages.map((pkg, idx) => <PackageCard key={pkg._id || pkg.id || pkg.slug} pkg={pkg} index={idx} />)}
           </div>
         )}
 

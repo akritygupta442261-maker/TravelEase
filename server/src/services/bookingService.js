@@ -8,6 +8,12 @@ export function generateBookingCode() {
   return `TE-${datePart}-${randomPart}`;
 }
 
+export function generateTicketId() {
+  const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `TE-TKT-${datePart}-${randomPart}`;
+}
+
 export async function calculateBookingPricing({ unitPrice, travelersCount, couponCode }) {
   const subtotal = unitPrice * travelersCount;
   const conciergeFee = Math.round(subtotal * 0.05);

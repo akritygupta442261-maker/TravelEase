@@ -41,6 +41,7 @@ const packageSchema = new mongoose.Schema(
     cancellationPolicy: { type: String, required: true },
     availableDates: [{ type: String }],
     includedServices: [{ type: String }],
+    excludedServices: [{ type: String }],
     itinerary: [{ day: String, title: String, detail: String }],
     isTrending: { type: Boolean, default: false, index: true },
     isAvailable: { type: Boolean, default: true, index: true },

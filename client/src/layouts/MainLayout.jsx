@@ -1,8 +1,13 @@
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import { useAuth } from '../context/AuthContext';
 
 export default function MainLayout() {
+  const location = useLocation();
+  const { isAuthenticated, isAdmin } = useAuth();
+  const isAdminConsole = isAuthenticated && isAdmin && location.pathname.startsWith('/admin');
+
   return (
     <div className="flex min-h-screen flex-col bg-ivory-100 text-ink-900">
       <a
@@ -11,11 +16,11 @@ export default function MainLayout() {
       >
         Skip to main content
       </a>
-      <Navbar />
+      {!isAdminConsole && <Navbar />}
       <main id="main-content" className="flex-1">
         <Outlet />
       </main>
-      <Footer />
+      {!isAdminConsole && <Footer />}
     </div>
   );
 }

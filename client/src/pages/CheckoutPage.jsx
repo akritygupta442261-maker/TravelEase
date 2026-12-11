@@ -1,14 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CreditCard, Lock, ShieldCheck, Tag, Users } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Bookmark, CreditCard, Lock, ShieldCheck, Tag, Users } from 'lucide-react';
 import { PACKAGES } from '../data/catalogData';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatCurrency } from '../utils/formatters';
-import { createBookingRecord, createPaymentOrder, validateCouponCode, verifyBookingPayment } from '../services/bookingService';
+import {
+  createBookingRecord,
+  createPaymentOrder,
+  fetchMyBookings,
+  updateBookingRecord,
+  validateCouponCode,
+  verifyBookingPayment,
+} from '../services/bookingService';
+import { fetchPackageBySlug } from '../services/catalogService';
 import { trackUserActivity } from '../services/activityService';
 import EditorialImage from '../components/EditorialImage';
-import Modal from '../components/Modal';
+import DemoPaymentModal from '../components/DemoPaymentModal';
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -23,14 +31,50 @@ function loadRazorpayScript() {
 
 export default function CheckoutPage() {
   const { slug } = useParams();
+  const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
 
-  const pkg = PACKAGES.find((p) => p.slug === slug) || PACKAGES[0];
+  const initialPkg = PACKAGES.find((p) => p.slug === slug) || PACKAGES[0];
+  const [pkg, setPkg] = useState(initialPkg);
   const prefill = location.state || {};
+  const savedBookingIdParam = searchParams.get('bookingId');
+  const [restoredBooking, setRestoredBooking] = useState(prefill.savedBooking || null);
   const isDemo = Boolean(user?.isDemoSession);
+
+  useEffect(() => {
+    let mounted = true;
+    fetchPackageBySlug(slug).then(({ item }) => {
+      if (mounted && item) setPkg(item);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    if (!savedBookingIdParam || restoredBooking) return;
+    let mounted = true;
+    fetchMyBookings({ isDemo })
+      .then((list) => {
+        if (!mounted) return;
+        const found = list.find((b) => b._id === savedBookingIdParam);
+        if (found) setRestoredBooking(found);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [savedBookingIdParam, restoredBooking, isDemo]);
+
+  const pkgDestination =
+    pkg?.destinationName ||
+    (typeof pkg?.destination === 'object'
+      ? `${pkg.destination?.name || ''}${pkg.destination?.country ? `, ${pkg.destination.country}` : ''}`
+      : pkg?.destination) ||
+    'Curated Destination';
 
   useEffect(() => {
     if (!pkg) return;
@@ -40,26 +84,95 @@ export default function CheckoutPage() {
       targetId: pkg._id || pkg.id,
       targetSlug: pkg.slug,
       targetName: pkg.title,
-      metadata: { stage: 'checkout_opened', destination: pkg.destination, price: pkg.price },
+      metadata: {
+        stage: 'checkout_opened',
+        destination: pkgDestination,
+        destinationSlug: pkg.destinationSlug,
+        image: pkg.image,
+        price: pkg.price,
+      },
       user,
     });
-  }, [pkg?.slug, user]);
+  }, [pkg?.slug, user, pkgDestination, pkg?.image, pkg?.destinationSlug, pkg?.price, pkg?._id, pkg?.id, pkg?.title]);
 
-  const [departureDate, setDepartureDate] = useState(prefill.departureDate || pkg.availableDates?.[0] || '2027-03-15');
-  const [travelersCount, setTravelersCount] = useState(prefill.travelersCount || 2);
-  const [travelersInfo, setTravelersInfo] = useState(() =>
-    Array.from({ length: prefill.travelersCount || 2 }).map((_, i) => ({ fullName: i === 0 ? user?.name || '' : '', age: '' }))
+  const [departureDate, setDepartureDate] = useState(
+    prefill.savedBooking?.departureDate ||
+      prefill.departureDate ||
+      pkg.availableDates?.[0] ||
+      '2027-03-15'
   );
-  const [leadContact, setLeadContact] = useState({
-    name: user?.name || '',
-    email: user?.email || '',
-    phone: user?.phone || '+91 98201 44510',
-    specialRequests: '',
+  const [travelersCount, setTravelersCount] = useState(
+    prefill.savedBooking?.travelersCount || prefill.travelersCount || 2
+  );
+  const [travelersInfo, setTravelersInfo] = useState(() => {
+    if (prefill.savedBooking?.travelersInfo?.length) {
+      return prefill.savedBooking.travelersInfo.map((t) => ({
+        fullName: t.fullName || '',
+        age: t.age ?? '',
+      }));
+    }
+    return Array.from({ length: prefill.travelersCount || 2 }).map((_, i) => ({
+      fullName: i === 0 ? user?.name || '' : '',
+      age: '',
+    }));
   });
-  const [couponInput, setCouponInput] = useState(prefill.couponCode || '');
-  const [appliedCoupon, setAppliedCoupon] = useState(prefill.appliedCoupon || null);
+  const [leadContact, setLeadContact] = useState({
+    name: prefill.savedBooking?.leadContact?.name || user?.name || '',
+    email: prefill.savedBooking?.leadContact?.email || user?.email || '',
+    phone: prefill.savedBooking?.leadContact?.phone || user?.phone || '+91 98201 44510',
+    specialRequests: prefill.savedBooking?.leadContact?.specialRequests || '',
+  });
+  const [couponInput, setCouponInput] = useState(
+    prefill.savedBooking?.couponCode || prefill.couponCode || ''
+  );
+  const [appliedCoupon, setAppliedCoupon] = useState(() => {
+    if (prefill.savedBooking?.couponCode) {
+      return {
+        code: prefill.savedBooking.couponCode,
+        discountAmount: prefill.savedBooking.pricing?.discountAmount || 0,
+      };
+    }
+    return prefill.appliedCoupon || null;
+  });
+  const [savingLater, setSavingLater] = useState(false);
+
+  useEffect(() => {
+    if (!restoredBooking) return;
+    setDepartureDate(restoredBooking.departureDate || pkg.availableDates?.[0] || '2027-03-15');
+    setTravelersCount(restoredBooking.travelersCount || 2);
+    if (Array.isArray(restoredBooking.travelersInfo) && restoredBooking.travelersInfo.length > 0) {
+      setTravelersInfo(
+        restoredBooking.travelersInfo.map((t) => ({ fullName: t.fullName || '', age: t.age ?? '' }))
+      );
+    }
+    if (restoredBooking.leadContact) {
+      setLeadContact({
+        name: restoredBooking.leadContact.name || user?.name || '',
+        email: restoredBooking.leadContact.email || user?.email || '',
+        phone: restoredBooking.leadContact.phone || user?.phone || '+91 98201 44510',
+        specialRequests: restoredBooking.leadContact.specialRequests || '',
+      });
+    }
+    if (restoredBooking.couponCode) {
+      setCouponInput(restoredBooking.couponCode);
+      setAppliedCoupon({
+        code: restoredBooking.couponCode,
+        discountAmount: restoredBooking.pricing?.discountAmount || 0,
+      });
+    }
+  }, [restoredBooking, pkg.availableDates, user?.name, user?.email, user?.phone]);
   const [processing, setProcessing] = useState(false);
+  const [payingDemo, setPayingDemo] = useState(false);
   const [demoModal, setDemoModal] = useState(null);
+  const paymentSubmitLockRef = useRef(false);
+
+  useEffect(() => {
+    if (!prefill.savedBooking?.departureDate && !prefill.departureDate && pkg?.availableDates?.length) {
+      setDepartureDate((prev) =>
+        pkg.availableDates.includes(prev) ? prev : pkg.availableDates[0]
+      );
+    }
+  }, [pkg?.slug, pkg?.availableDates, prefill.savedBooking?.departureDate, prefill.departureDate]);
 
   const handleTravelerCountChange = (nextCount) => {
     const bounded = Math.max(1, Math.min(pkg.maxTravelers || 6, nextCount));
@@ -90,28 +203,88 @@ export default function CheckoutPage() {
     }
   };
 
+  const buildBookingPayload = (saveForLater = false) => ({
+    packageId: pkg._id || pkg.slug,
+    departureDate,
+    travelersCount,
+    travelersInfo: travelersInfo.map((t) => ({
+      fullName: t.fullName.trim(),
+      age: t.age ? Number(t.age) : undefined,
+    })),
+    leadContact,
+    couponCode: appliedCoupon?.code || null,
+    saveForLater,
+  });
+
+  const validateCheckoutFields = () => {
+    if (leadContact.name.trim().length < 2 || !leadContact.email.trim() || leadContact.phone.trim().length < 5) {
+      showToast({
+        type: 'error',
+        title: 'Lead contact required',
+        description: 'Please provide your name, email address, and phone number.',
+      });
+      return false;
+    }
+    if (travelersInfo.some((t) => t.fullName.trim().length < 2)) {
+      showToast({
+        type: 'error',
+        title: 'Traveler names required',
+        description: 'Enter the full name for each traveler.',
+      });
+      return false;
+    }
+    return true;
+  };
+
+  const handleSaveForLater = async () => {
+    if (!validateCheckoutFields()) return;
+    setSavingLater(true);
+    try {
+      const payload = buildBookingPayload(true);
+      if (restoredBooking?._id) {
+        await updateBookingRecord(restoredBooking._id, payload, { isDemo, pkg });
+      } else {
+        await createBookingRecord(payload, { isDemo, pkg });
+      }
+      showToast({
+        type: 'success',
+        title: 'Booking Saved for Later',
+        description: 'Your journey has been saved! You can complete your payment later from My Saved Bookings.',
+      });
+      navigate('/dashboard?tab=bookings', { replace: true });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Could not save booking', description: err.message });
+    } finally {
+      setSavingLater(false);
+    }
+  };
+
   const handleConfirmAndPay = async (event) => {
     event.preventDefault();
-    if (travelersInfo.some((t) => t.fullName.trim().length < 2)) {
-      showToast({ type: 'error', title: 'Traveler names required', description: 'Enter the full name for each traveler.' });
-      return;
-    }
+    if (processing || savingLater) return;
+    if (!validateCheckoutFields()) return;
 
     setProcessing(true);
     try {
-      const booking = await createBookingRecord(
-        {
-          packageId: pkg._id || pkg.slug,
-          departureDate,
-          travelersCount,
-          travelersInfo: travelersInfo.map((t) => ({ fullName: t.fullName.trim(), age: t.age ? Number(t.age) : undefined })),
-          leadContact,
-          couponCode: appliedCoupon?.code || null,
-        },
-        { isDemo }
-      );
+      const payload = buildBookingPayload(false);
+      let booking;
+      if (restoredBooking?._id) {
+        booking = await updateBookingRecord(restoredBooking._id, payload, { isDemo, pkg });
+      } else {
+        booking = await createBookingRecord(payload, { isDemo, pkg });
+        setRestoredBooking(booking);
+      }
 
       const order = await createPaymentOrder(booking._id, { isDemo });
+      const activeBooking = order.pricing ? { ...booking, pricing: order.pricing } : booking;
+
+      if (order.priceChanged) {
+        showToast({
+          type: 'info',
+          title: 'Package Price Updated',
+          description: `Total updated from ${formatCurrency(order.previousTotal)} to ${formatCurrency(order.updatedTotal)} based on current package rate.`,
+        });
+      }
 
       if (order.mode === 'Razorpay' && order.keyId) {
         const scriptLoaded = await loadRazorpayScript();
@@ -121,31 +294,34 @@ export default function CheckoutPage() {
           amount: order.amount,
           currency: order.currency,
           name: 'TravelEase Voyages',
-          description: `${pkg.title} (${booking.bookingCode})`,
+          description: `${pkg.title} (${activeBooking.bookingCode})`,
           order_id: order.orderId,
           prefill: { name: leadContact.name, email: leadContact.email, contact: leadContact.phone },
           theme: { color: '#0B2B26' },
           handler: async (response) => {
-            const verified = await verifyBookingPayment(
-              {
-                bookingId: booking._id,
-                mode: 'Razorpay',
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              },
-              { isDemo }
-            );
-            showToast({ type: 'success', title: 'Payment Verified & Booking Confirmed', description: `Reference ${verified.bookingCode}` });
-            navigate(`/bookings/${verified.bookingCode}`, { replace: true });
+            try {
+              const verified = await verifyBookingPayment(
+                {
+                  bookingId: activeBooking._id,
+                  mode: 'Razorpay',
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                },
+                { isDemo }
+              );
+              showToast({ type: 'success', title: 'Payment Verified & Booking Confirmed', description: `Reference ${verified.bookingCode}` });
+              navigate(`/bookings/${verified.bookingCode}`, { replace: true, state: { booking: verified } });
+            } catch (verifyErr) {
+              showToast({ type: 'error', title: 'Payment verification failed', description: verifyErr.message });
+            }
           },
         });
         rzp.open();
-        setProcessing(false);
         return;
       }
 
-      setDemoModal({ booking, order });
+      setDemoModal({ booking: activeBooking, order });
     } catch (err) {
       showToast({ type: 'error', title: 'Checkout error', description: err.message });
     } finally {
@@ -153,18 +329,48 @@ export default function CheckoutPage() {
     }
   };
 
-  const completeDemoPayment = async () => {
-    if (!demoModal) return;
-    setProcessing(true);
+  const handleSimulateDemoOutcome = async ({ method, outcome }) => {
+    if (!demoModal || paymentSubmitLockRef.current) return;
+    paymentSubmitLockRef.current = true;
+    setPayingDemo(true);
     try {
-      const confirmed = await verifyBookingPayment({ bookingId: demoModal.booking._id, mode: 'Demo' }, { isDemo });
+      const result = await verifyBookingPayment(
+        {
+          bookingId: demoModal.booking._id,
+          mode: 'Demo',
+          method,
+          outcome,
+        },
+        { isDemo }
+      );
       setDemoModal(null);
-      showToast({ type: 'success', title: 'Demo Booking Confirmed', description: `Reference ${confirmed.bookingCode}` });
-      navigate(`/bookings/${confirmed.bookingCode}`, { replace: true });
+      if (outcome === 'SUCCESS') {
+        showToast({
+          type: 'success',
+          title: 'Demo Booking Confirmed',
+          description: `Reference ${result.bookingCode} (${result.razorpayPaymentId || 'DEMO'})`,
+        });
+        navigate(`/bookings/${result.bookingCode}`, { replace: true, state: { booking: result } });
+      } else if (outcome === 'FAILED') {
+        showToast({
+          type: 'error',
+          title: 'Simulated Demo Payment Failed',
+          description: 'Booking kept in Trips & Bookings so you can retry payment anytime.',
+        });
+        navigate('/dashboard?tab=bookings', { replace: true });
+      } else {
+        showToast({
+          type: 'info',
+          title: 'Demo Payment Marked Pending',
+          description: 'You can check payment status or complete payment from your Dashboard.',
+        });
+        navigate('/dashboard?tab=bookings', { replace: true });
+      }
     } catch (err) {
       showToast({ type: 'error', title: 'Verification failed', description: err.message });
     } finally {
-      setProcessing(false);
+      paymentSubmitLockRef.current = false;
+      setPayingDemo(false);
     }
   };
 
@@ -190,7 +396,7 @@ export default function CheckoutPage() {
                 <div>
                   <label htmlFor="chk-date" className="block text-xs font-semibold text-ink-700">Departure Date</label>
                   <select id="chk-date" value={departureDate} onChange={(e) => setDepartureDate(e.target.value)} className="mt-1.5 w-full rounded-2xl border border-ink-900/15 bg-ivory-100 px-4 py-3 text-sm focus:outline-none">
-                    {(pkg.availableDates || ['2027-03-15']).map((d) => (
+                    {(pkg.availableDates?.length ? pkg.availableDates : ['2027-03-15']).map((d) => (
                       <option key={d} value={d}>{new Date(d).toLocaleDateString('en-IN', { month: 'long', day: 'numeric', year: 'numeric' })}</option>
                     ))}
                   </select>
@@ -275,7 +481,7 @@ export default function CheckoutPage() {
               <div className="flex items-center gap-3 border-b border-white/10 pb-5">
                 <EditorialImage src={pkg.image} alt={pkg.title} wrapperClassName="h-16 w-16 shrink-0 rounded-2xl" />
                 <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-gold-300">{pkg.destination}</p>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-gold-300">{pkgDestination}</p>
                   <h3 className="font-editorial text-xl font-semibold text-white">{pkg.title}</h3>
                   <p className="text-xs text-ivory-200/70">{pkg.duration}</p>
                 </div>
@@ -299,9 +505,18 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              <button type="submit" disabled={processing} className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-gold-400 py-3.5 text-xs font-semibold uppercase tracking-[0.2em] text-ocean-950 transition hover:bg-gold-300 disabled:opacity-60">
+              <button type="submit" disabled={processing || savingLater} className="mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-gold-400 py-3.5 text-xs font-semibold uppercase tracking-[0.2em] text-ocean-950 transition hover:bg-gold-300 disabled:opacity-60">
                 <CreditCard className="h-4 w-4" />
                 {processing ? 'Processing...' : 'Confirm & Proceed to Payment'}
+              </button>
+              <button
+                type="button"
+                disabled={processing || savingLater}
+                onClick={handleSaveForLater}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-gold-400/45 bg-ocean-900/70 py-3 text-xs font-semibold uppercase tracking-[0.18em] text-gold-300 transition hover:bg-gold-400/15 disabled:opacity-60"
+              >
+                <Bookmark className="h-4 w-4" />
+                {savingLater ? 'Saving Journey...' : 'Save Booking & Pay Later'}
               </button>
               <p className="mt-4 flex items-center gap-2 text-[11px] text-ivory-200/65">
                 <Lock className="h-3.5 w-3.5 shrink-0 text-gold-300" />
@@ -312,27 +527,14 @@ export default function CheckoutPage() {
         </form>
       </div>
 
-      <Modal isOpen={Boolean(demoModal)} onClose={() => setDemoModal(null)} subtitle="DEMO MODE · Test Payment Gateway" title="Confirm Test Payment">
-        {demoModal && (
-          <div className="space-y-5 text-sm text-ink-700">
-            <div className="rounded-2xl border border-gold-500/40 bg-sand-100 p-4">
-              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ocean-900"><ShieldCheck className="h-4 w-4 text-gold-600" /> DEMO MODE Active</p>
-              <p className="mt-1 text-xs leading-relaxed text-ink-600">Razorpay test credentials are not set, so this reservation uses TravelEase’s Demo Mode payment simulator. No real INR is charged.</p>
-            </div>
-            <div className="space-y-2 rounded-2xl bg-ivory-50 p-4 text-xs">
-              <p><strong>Booking Reference:</strong> {demoModal.booking.bookingCode}</p>
-              <p><strong>Demo Order ID:</strong> {demoModal.order.orderId}</p>
-              <p><strong>Amount:</strong> {formatCurrency(demoModal.booking.pricing.totalAmount)}</p>
-            </div>
-            <div className="flex justify-end gap-3">
-              <button type="button" onClick={() => setDemoModal(null)} className="rounded-full border border-ink-900/15 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ink-700">Cancel</button>
-              <button type="button" disabled={processing} onClick={completeDemoPayment} className="rounded-full bg-ocean-900 px-6 py-2.5 text-xs font-semibold uppercase tracking-wider text-ivory-50 hover:bg-ocean-800">
-                {processing ? 'Confirming...' : 'Authorize Demo Payment'}
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <DemoPaymentModal
+        isOpen={Boolean(demoModal)}
+        onClose={() => { if (!payingDemo) setDemoModal(null); }}
+        booking={demoModal?.booking}
+        order={demoModal?.order}
+        processing={payingDemo}
+        onSimulateOutcome={handleSimulateDemoOutcome}
+      />
     </div>
   );
 }

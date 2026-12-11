@@ -76,7 +76,7 @@ export default function BookingForm({ pkg }) {
           onChange={(e) => setDepartureDate(e.target.value)}
           className="mt-2 w-full rounded-2xl border border-white/15 bg-ocean-900 px-4 py-3 text-sm text-white focus:border-gold-400 focus:outline-none"
         >
-          {(pkg.availableDates || ['2027-03-15', '2027-04-20']).map((date) => (
+          {(pkg.availableDates?.length ? pkg.availableDates : ['2027-03-15', '2027-04-20']).map((date) => (
             <option key={date} value={date} className="bg-ocean-950">
               {new Date(date).toLocaleDateString('en-IN', { month: 'long', day: 'numeric', year: 'numeric' })}
             </option>

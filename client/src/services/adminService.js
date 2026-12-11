@@ -101,43 +101,69 @@ function buildDemoDerivedData(state, bookings) {
     .filter((b) => b.paymentStatus === 'Paid' && b.status !== 'Cancelled')
     .reduce((sum, b) => sum + (b.pricing?.totalAmount || 0), 0);
 
-  const paymentRecords = bookings.map((b) => ({
-    _id: b._id,
-    bookingCode: b.bookingCode,
-    customerName: b.leadContact?.name || b.user?.name || 'Guest',
-    customerEmail: b.leadContact?.email || b.user?.email || '',
-    packageTitle: b.package?.title || b.destinationName,
-    destinationName: b.destinationName,
-    amount: b.pricing?.totalAmount || 0,
-    discountAmount: b.pricing?.discountAmount || 0,
-    currency: b.pricing?.currency || 'INR',
-    paymentMode: b.paymentMode || 'Demo',
-    paymentStatus: b.paymentStatus || 'Pending',
-    refundStatus:
-      b.paymentStatus === 'Refunded'
-        ? 'Refunded'
-        : b.status === 'Cancelled' && b.paymentStatus === 'Paid'
-        ? 'Refund Due'
-        : 'None',
-    orderRef: b.razorpayOrderId || '—',
-    transactionRef: b.razorpayPaymentId || '—',
-    bookingStatus: b.status,
-    cancelledAt: b.cancelledAt || null,
-    createdAt: b.createdAt,
-    updatedAt: b.updatedAt || b.createdAt,
-  }));
+  const paymentRecords = bookings.map((b) => {
+    const attempts = Array.isArray(b.paymentAttempts) ? b.paymentAttempts : [];
+    const latestAttempt = attempts[0] || null;
+    const isLive = b.paymentMode === 'Razorpay';
+    return {
+      _id: b._id,
+      bookingCode: b.bookingCode,
+      customerName: b.leadContact?.name || b.user?.name || 'Guest',
+      customerEmail: b.leadContact?.email || b.user?.email || '',
+      packageTitle: b.package?.title || b.destinationName,
+      destinationName: b.destinationName,
+      amount: b.pricing?.totalAmount || 0,
+      discountAmount: b.pricing?.discountAmount || 0,
+      currency: b.pricing?.currency || 'INR',
+      paymentMode: isLive ? 'LIVE' : 'DEMO',
+      paymentMethod: b.paymentMethod || latestAttempt?.paymentMethod || (isLive ? 'Razorpay' : 'Demo QR'),
+      paymentStatus: b.paymentStatus || 'Pending',
+      normalizedStatus:
+        b.paymentStatus === 'Paid'
+          ? 'SUCCESS'
+          : b.paymentStatus === 'Failed'
+          ? 'FAILED'
+          : b.paymentStatus === 'Refunded'
+          ? 'REFUNDED'
+          : 'PENDING',
+      refundStatus:
+        b.refundDetails?.status && b.refundDetails.status !== 'None'
+          ? b.refundDetails.status
+          : b.paymentStatus === 'Refunded'
+          ? 'Processed'
+          : b.status === 'Cancelled' && b.paymentStatus === 'Paid'
+          ? 'Refund Required'
+          : 'None',
+      adminNotes: b.paymentNotes || '',
+      orderRef: b.razorpayOrderId || '—',
+      transactionRef: b.razorpayPaymentId || '—',
+      bookingStatus: b.status,
+      cancelledAt: b.cancelledAt || null,
+      paymentDate: b.confirmedAt || b.updatedAt || b.createdAt,
+      createdAt: b.createdAt,
+      updatedAt: b.updatedAt || b.createdAt,
+      attempts,
+    };
+  });
 
   const paymentSummary = {
     totalRecords: paymentRecords.length,
-    paidCount: paymentRecords.filter((r) => r.paymentStatus === 'Paid').length,
-    pendingCount: paymentRecords.filter((r) => r.paymentStatus === 'Pending').length,
+    paidCount: paymentRecords.filter((r) => r.paymentStatus === 'Paid' && r.bookingStatus !== 'Cancelled').length,
+    pendingCount: paymentRecords.filter((r) => r.paymentStatus === 'Pending' && r.bookingStatus !== 'Cancelled').length,
     failedCount: paymentRecords.filter((r) => r.paymentStatus === 'Failed').length,
     refundedCount: paymentRecords.filter((r) => r.paymentStatus === 'Refunded').length,
+    refundDueCount: paymentRecords.filter((r) => r.refundStatus === 'Refund Required').length,
     collectedRevenue: paymentRecords
-      .filter((r) => r.paymentStatus === 'Paid' && r.bookingStatus !== 'Cancelled')
+      .filter((r) => r.paymentStatus === 'Paid' && r.paymentMode === 'LIVE' && r.bookingStatus !== 'Cancelled')
+      .reduce((s, r) => s + r.amount, 0),
+    demoVolume: paymentRecords
+      .filter((r) => r.paymentStatus === 'Paid' && r.paymentMode === 'DEMO' && r.bookingStatus !== 'Cancelled')
       .reduce((s, r) => s + r.amount, 0),
     refundedAmount: paymentRecords
-      .filter((r) => r.paymentStatus === 'Refunded')
+      .filter((r) => r.paymentStatus === 'Refunded' && r.paymentMode === 'LIVE')
+      .reduce((s, r) => s + r.amount, 0),
+    refundDueAmount: paymentRecords
+      .filter((r) => r.refundStatus === 'Refund Required')
       .reduce((s, r) => s + r.amount, 0),
   };
 
@@ -291,8 +317,9 @@ function buildDemoDerivedData(state, bookings) {
         activeUsers: state.users.filter((u) => u.isActive !== false).length,
         totalDestinations: state.destinations.length,
         totalPackages: state.packages.length,
+        activePackages: state.packages.filter((p) => p.isAvailable !== false).length,
         totalBookings: bookings.length,
-        pendingBookings: bookings.filter((b) => b.status === 'Pending').length,
+        pendingBookings: bookings.filter((b) => b.status === 'Pending' || b.status === 'PENDING_PAYMENT').length,
         confirmedBookings: bookings.filter((b) => b.status === 'Confirmed').length,
         completedBookings: bookings.filter((b) => b.status === 'Completed').length,
         cancelledBookings: bookings.filter((b) => b.status === 'Cancelled').length,
@@ -301,48 +328,228 @@ function buildDemoDerivedData(state, bookings) {
         failedPayments: paymentSummary.failedCount,
         refundedPayments: paymentSummary.refundedCount,
         totalReviews: state.reviews.length,
+        pendingReviews: state.reviews.filter((r) => !r.isVerified).length,
+        pendingSupportTickets: (state.supportTickets || []).filter((t) => t.status !== 'Resolved').length,
         activeCoupons: state.coupons.filter((c) => c.isActive).length,
         totalRevenue,
       },
+      monthlyTrends: Array.from(trendsMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
       popularDestinations: [...state.destinations].sort((a, b) => b.rating - a.rating).slice(0, 5),
       popularPackages: [...state.packages].sort((a, b) => b.rating - a.rating).slice(0, 5),
       recentBookings: bookings.slice(0, 6),
+      recentTransactions: paymentRecords.slice(0, 6).map((p) => ({
+        ...p,
+        transactionId: p.transactionRef,
+        date: p.updatedAt || p.createdAt,
+      })),
+      latestReviews: state.reviews.slice(0, 5),
     },
     destinations: state.destinations,
     packages: state.packages,
     bookings,
     users: enrichedUsers,
     payments: { records: paymentRecords, summary: paymentSummary },
-    activities,
+    activities: { ...activities, events: localEvents },
     analytics,
     reviews: state.reviews,
+    supportTickets: state.supportTickets || [],
     coupons: state.coupons,
   };
 }
 
-export async function loadAdminDashboard({ isDemo }) {
+function buildDemoOverview(state, bookings, range = 'year') {
+  const localEvents = readLocalActivities();
+  const now = new Date();
+  let start = new Date(now.getFullYear(), 0, 1);
+  let useDaily = false;
+  if (range === '7d') {
+    start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    useDaily = true;
+  } else if (range === '30d') {
+    start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    useDaily = true;
+  } else if (range === '3m') {
+    start = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+  }
+
+  const inRangeBookings = bookings.filter((b) => {
+    const dt = b.createdAt ? new Date(b.createdAt) : now;
+    return dt >= start && dt <= now;
+  });
+
+  const bucketMap = new Map();
+  inRangeBookings.forEach((b) => {
+    const iso = (b.createdAt || now.toISOString()).slice(0, useDaily ? 10 : 7);
+    const cur = bucketMap.get(iso) || {
+      month: iso,
+      label: iso,
+      bookings: 0,
+      revenue: 0,
+      confirmed: 0,
+      pending: 0,
+      completed: 0,
+      cancelled: 0,
+      successfulPayments: 0,
+      pendingPayments: 0,
+      failedPayments: 0,
+    };
+    cur.bookings += 1;
+    if (b.paymentStatus === 'Paid' && b.status !== 'Cancelled') {
+      cur.revenue += b.pricing?.totalAmount || 0;
+      cur.successfulPayments += 1;
+    } else if (b.paymentStatus === 'Failed') {
+      cur.failedPayments += 1;
+    } else if (b.status !== 'Cancelled') {
+      cur.pendingPayments += 1;
+    }
+    if (b.status === 'Confirmed') cur.confirmed += 1;
+    else if (b.status === 'Completed') cur.completed += 1;
+    else if (b.status === 'Cancelled') cur.cancelled += 1;
+    else cur.pending += 1;
+    bucketMap.set(iso, cur);
+  });
+
+  const confirmedCount = inRangeBookings.filter((b) => b.status === 'Confirmed').length;
+  const pendingCount = inRangeBookings.filter(
+    (b) => b.status === 'Pending' || b.status === 'PENDING_PAYMENT'
+  ).length;
+  const completedCount = inRangeBookings.filter((b) => b.status === 'Completed').length;
+  const cancelledCount = inRangeBookings.filter((b) => b.status === 'Cancelled').length;
+  const totalInRange = inRangeBookings.length;
+
+  const statusDistribution = [
+    { status: 'Confirmed', count: confirmedCount },
+    { status: 'Pending', count: pendingCount },
+    { status: 'Completed', count: completedCount },
+    { status: 'Cancelled', count: cancelledCount },
+  ].map((s) => ({
+    ...s,
+    percentage: totalInRange ? Number(((s.count / totalInRange) * 100).toFixed(1)) : 0,
+  }));
+
+  const destRankMap = new Map();
+  inRangeBookings.forEach((b) => {
+    const key = b.destinationName || b.package?.destinationName || 'Curated Destination';
+    const cur = destRankMap.get(key) || { name: key, bookings: 0, revenue: 0 };
+    cur.bookings += 1;
+    if (b.paymentStatus === 'Paid' && b.status !== 'Cancelled') cur.revenue += b.pricing?.totalAmount || 0;
+    destRankMap.set(key, cur);
+  });
+
+  const popularDestinationsRanked = Array.from(destRankMap.values())
+    .sort((a, b) => b.bookings - a.bookings || b.revenue - a.revenue)
+    .slice(0, 6);
+
+  const totalRevenue = inRangeBookings
+    .filter((b) => b.paymentStatus === 'Paid' && b.paymentMode === 'Razorpay' && b.status !== 'Cancelled')
+    .reduce((sum, b) => sum + (b.pricing?.totalAmount || 0), 0);
+
+  const demoRevenueVolume = inRangeBookings
+    .filter((b) => b.paymentStatus === 'Paid' && b.paymentMode !== 'Razorpay' && b.status !== 'Cancelled')
+    .reduce((sum, b) => sum + (b.pricing?.totalAmount || 0), 0);
+
+  return {
+    range,
+    stats: {
+      totalUsers: state.users.length,
+      usersInRange: state.users.length,
+      activeUsers: state.users.filter((u) => u.isActive !== false).length,
+      blockedUsers: state.users.filter((u) => u.isActive === false).length,
+      totalDestinations: state.destinations.length,
+      totalPackages: state.packages.length,
+      activePackages: state.packages.filter((p) => p.isAvailable !== false).length,
+      totalBookings: totalInRange,
+      pendingBookings: pendingCount,
+      confirmedBookings: confirmedCount,
+      completedBookings: completedCount,
+      cancelledBookings: cancelledCount,
+      successfulPayments: inRangeBookings.filter(
+        (b) => b.paymentStatus === 'Paid' && b.status !== 'Cancelled'
+      ).length,
+      pendingPayments: inRangeBookings.filter(
+        (b) => b.paymentStatus === 'Pending' && b.status !== 'Cancelled'
+      ).length,
+      failedPayments: inRangeBookings.filter((b) => b.paymentStatus === 'Failed').length,
+      refundedPayments: inRangeBookings.filter((b) => b.paymentStatus === 'Refunded').length,
+      totalReviews: state.reviews.length,
+      pendingReviews: state.reviews.filter((r) => !r.isVerified).length,
+      pendingSupportTickets: (state.supportTickets || []).filter((t) => t.status !== 'Resolved').length,
+      activeCoupons: state.coupons.filter((c) => c.isActive).length,
+      totalRevenue,
+      demoRevenueVolume,
+      comparisons: {},
+    },
+    monthlyTrends: Array.from(bucketMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
+    statusDistribution,
+    popularDestinationsRanked,
+    popularDestinations: [...state.destinations].sort((a, b) => b.rating - a.rating).slice(0, 5),
+    popularPackages: [...state.packages].sort((a, b) => b.rating - a.rating).slice(0, 5),
+    recentBookings: bookings.slice(0, 6),
+    recentTransactions: bookings.slice(0, 6).map((b) => ({
+      _id: b._id,
+      bookingCode: b.bookingCode,
+      transactionId: b.razorpayPaymentId || '—',
+      customerName: b.leadContact?.name || b.user?.name || 'Guest',
+      packageTitle: b.package?.title || b.destinationName,
+      amount: b.pricing?.totalAmount || 0,
+      paymentMode: b.paymentMode || 'Demo',
+      paymentStatus: b.paymentStatus || 'Pending',
+      refundStatus: b.refundDetails?.status || 'None',
+      date: b.confirmedAt || b.updatedAt || b.createdAt,
+    })),
+    latestReviews: state.reviews.slice(0, 5),
+    recentAdminActivities: localEvents
+      .filter((e) => e.actorRole === 'admin' || String(e.type || '').startsWith('admin_'))
+      .slice(0, 6),
+  };
+}
+
+export async function fetchAdminOverview({ range = 'year', isDemo }) {
   if (!isDemo) {
-    const [overview, dests, users, analytics, reviews, coupons] = await Promise.all([
-      api.get('/admin/overview'),
-      api.get('/destinations?limit=100'),
-      api.get('/admin/users'),
-      api.get('/admin/analytics'),
-      api.get('/admin/reviews'),
-      api.get('/admin/coupons'),
-    ]);
+    const { data } = await api.get(`/admin/overview?range=${encodeURIComponent(range)}`);
+    return data.data;
+  }
+  const state = initDemoState();
+  const bookings = readDemoBookings();
+  return buildDemoOverview(state, bookings, range);
+}
+
+export async function loadAdminDashboard({ isDemo, range = 'year' }) {
+  if (!isDemo) {
+    const [overview, dests, pkgs, bookings, payments, users, activities, analytics, reviews, support, coupons] =
+      await Promise.all([
+        api.get(`/admin/overview?range=${encodeURIComponent(range)}`),
+        api.get('/destinations?limit=100'),
+        api.get('/admin/packages'),
+        api.get('/admin/bookings'),
+        api.get('/admin/payments'),
+        api.get('/admin/users'),
+        api.get('/admin/activities'),
+        api.get('/admin/analytics'),
+        api.get('/admin/reviews'),
+        api.get('/admin/support'),
+        api.get('/admin/coupons'),
+      ]);
     return {
       overview: overview.data.data,
       destinations: dests.data.data,
+      packages: pkgs.data.data,
+      bookings: bookings.data.data,
+      payments: payments.data.data,
       users: users.data.data,
+      activities: activities.data.data,
       analytics: analytics.data.data,
       reviews: reviews.data.data,
+      supportTickets: support.data.data,
       coupons: coupons.data.data,
     };
   }
 
   const state = initDemoState();
   const bookings = readDemoBookings();
-  return buildDemoDerivedData(state, bookings);
+  const derived = buildDemoDerivedData(state, bookings);
+  derived.overview = buildDemoOverview(state, bookings, range);
+  return derived;
 }
 
 export async function saveDestinationAdmin(payload, editId, { isDemo }) {
@@ -389,18 +596,32 @@ export async function savePackageAdmin(payload, editId, { isDemo }) {
     return data.data;
   }
   const state = initDemoState();
+  const dest = state.destinations.find((d) => d._id === payload.destination || d.id === payload.destination);
   if (editId) {
-    state.packages = state.packages.map((p) => (p._id === editId ? { ...p, ...payload } : p));
+    state.packages = state.packages.map((p) =>
+      p._id === editId || p.id === editId
+        ? {
+            ...p,
+            ...payload,
+            ...(dest
+              ? { destinationName: `${dest.name}, ${dest.country}`, destinationSlug: dest.slug }
+              : {}),
+          }
+        : p
+    );
     saveDemoState(state);
-    return state.packages.find((p) => p._id === editId);
+    return state.packages.find((p) => p._id === editId || p.id === editId);
   }
-  const dest = state.destinations.find((d) => d._id === payload.destination);
   const created = {
     ...payload,
     _id: `pkg_${Date.now()}`,
     id: `pkg_${Date.now()}`,
-    slug: payload.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+    slug: payload.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
     destinationName: dest ? `${dest.name}, ${dest.country}` : 'Curated Destination',
+    destinationSlug: dest?.slug || '',
+    itinerary: payload.itinerary || [
+      { day: 'Day 1', title: 'VIP Arrival & Sanctuary Check-In', detail: payload.hotelDetails },
+    ],
     rating: 4.9,
     reviewsCount: 0,
   };
@@ -419,9 +640,9 @@ export async function deletePackageAdmin(id, { isDemo }) {
   saveDemoState(state);
 }
 
-export async function updateBookingStatusAdmin(id, status, { isDemo }) {
+export async function updateBookingStatusAdmin(id, status, reason = '', { isDemo }) {
   if (!isDemo) {
-    const { data } = await api.patch(`/admin/bookings/${id}/status`, { status });
+    const { data } = await api.patch(`/admin/bookings/${id}/status`, { status, reason });
     return data.data;
   }
   const bookings = readDemoBookings().map((b) => {
@@ -429,15 +650,97 @@ export async function updateBookingStatusAdmin(id, status, { isDemo }) {
     if (status === 'Completed' && b.paymentStatus !== 'Paid') {
       throw new Error('Booking cannot be marked Completed before payment is Paid');
     }
+    const nextHistory = [
+      ...(b.statusHistory || []),
+      {
+        status,
+        note: reason || `Status updated to ${status}`,
+        updatedByName: 'Admin',
+        updatedByRole: 'admin',
+        timestamp: new Date().toISOString(),
+      },
+    ];
     return {
       ...b,
       status,
       cancelledAt: status === 'Cancelled' ? b.cancelledAt || new Date().toISOString() : b.cancelledAt,
-      paymentStatus: status === 'Cancelled' && b.paymentStatus === 'Paid' ? 'Refunded' : b.paymentStatus,
+      cancellationReason: status === 'Cancelled' ? reason || 'Cancelled by administrator' : b.cancellationReason,
+      refundDetails:
+        status === 'Cancelled' && b.paymentStatus === 'Paid'
+          ? {
+              status: 'Refund Required',
+              note: 'Demo payment cannot trigger live Razorpay refund; marked for manual review.',
+              requestedAt: new Date().toISOString(),
+            }
+          : b.refundDetails,
+      statusHistory: nextHistory,
     };
   });
   localStorage.setItem(DEMO_BOOKINGS_KEY, JSON.stringify(bookings));
   return bookings.find((b) => b._id === id);
+}
+
+export async function moderateReviewAdmin(id, payload, { isDemo }) {
+  if (!isDemo) {
+    const { data } = await api.patch(`/admin/reviews/${id}/moderate`, payload);
+    return data.data;
+  }
+  const state = initDemoState();
+  state.reviews = state.reviews.map((r) =>
+    r._id === id
+      ? {
+          ...r,
+          verificationStatus: payload.status,
+          isVerified: payload.status === 'Verified',
+          moderationNote: payload.note || '',
+          moderatedAt: new Date().toISOString(),
+        }
+      : r
+  );
+  saveDemoState(state);
+  return state.reviews.find((r) => r._id === id);
+}
+
+export async function updateSupportStatusAdmin(id, status, { isDemo }) {
+  if (!isDemo) {
+    const { data } = await api.patch(`/admin/support/${id}/status`, { status });
+    return data.data;
+  }
+  const state = initDemoState();
+  state.supportTickets = (state.supportTickets || []).map((t) =>
+    t._id === id ? { ...t, status, updatedAt: new Date().toISOString() } : t
+  );
+  saveDemoState(state);
+  return state.supportTickets.find((t) => t._id === id);
+}
+
+export async function replySupportTicketAdmin(id, payload, { isDemo }) {
+  if (!isDemo) {
+    const { data } = await api.post(`/admin/support/${id}/reply`, payload);
+    return data.data;
+  }
+  const state = initDemoState();
+  state.supportTickets = (state.supportTickets || []).map((t) =>
+    t._id === id
+      ? {
+          ...t,
+          status: payload.status || (t.status === 'Open' ? 'In Progress' : t.status),
+          lastRepliedAt: new Date().toISOString(),
+          replies: [
+            ...(t.replies || []),
+            {
+              _id: `rep_${Date.now()}`,
+              senderRole: 'admin',
+              senderName: 'Admin Concierge',
+              message: payload.message,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        }
+      : t
+  );
+  saveDemoState(state);
+  return state.supportTickets.find((t) => t._id === id);
 }
 
 export async function updateUserAdmin(id, payload, { isDemo }) {
@@ -446,9 +749,40 @@ export async function updateUserAdmin(id, payload, { isDemo }) {
     return data.data;
   }
   const state = initDemoState();
-  state.users = state.users.map((u) => (u._id === id ? { ...u, ...payload } : u));
+  const target = state.users.find((u) => u._id === id);
+  if (!target) throw new Error('User not found');
+  if (target.role === 'admin' && payload.isActive === false) {
+    const otherAdmins = state.users.filter(
+      (u) => u._id !== id && u.role === 'admin' && u.isActive !== false
+    );
+    if (otherAdmins.length === 0) {
+      throw new Error('Cannot block the last active administrator');
+    }
+  }
+  state.users = state.users.map((u) =>
+    u._id === id
+      ? {
+          ...u,
+          ...payload,
+          blockedAt: payload.isActive === false ? new Date().toISOString() : null,
+          blockedReason: payload.isActive === false ? payload.reason || '' : '',
+        }
+      : u
+  );
   saveDemoState(state);
   return state.users.find((u) => u._id === id);
+}
+
+export async function savePaymentNoteAdmin(bookingId, note, { isDemo }) {
+  if (!isDemo) {
+    const { data } = await api.patch(`/admin/payments/${bookingId}/note`, { note });
+    return data.data;
+  }
+  const bookings = readDemoBookings().map((b) =>
+    b._id === bookingId ? { ...b, paymentNotes: note } : b
+  );
+  localStorage.setItem(DEMO_BOOKINGS_KEY, JSON.stringify(bookings));
+  return { bookingId, adminNotes: note };
 }
 
 export async function deleteReviewAdmin(id, { isDemo }) {

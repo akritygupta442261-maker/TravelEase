@@ -10,5 +10,5 @@ export const packageQuerySchema = z.object({
   trending: z.enum(['true', 'false']).optional(),
   sort: z.enum(['featured', 'price-asc', 'price-desc', 'duration', 'rating']).optional(),
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(10),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
 });

@@ -16,17 +16,24 @@ import newsletterRoutes from './routes/newsletterRoutes.js';
 import reviewRoutes from './routes/reviewRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import activityRoutes from './routes/activityRoutes.js';
+import supportRoutes from './routes/supportRoutes.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 const app = express();
 
+const LOCAL_DEV_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+
 app.use(helmet());
 app.use(
   cors({
-    origin:
-      env.nodeEnv === 'development'
-        ? [env.clientUrl, 'http://localhost:5173', 'http://127.0.0.1:5173']
-        : env.clientUrl,
+    origin(origin, callback) {
+      if (!origin) return callback(null, true);
+      if (origin === env.clientUrl) return callback(null, true);
+      if (env.nodeEnv !== 'production' && LOCAL_DEV_ORIGIN_RE.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Origin not allowed by CORS'));
+    },
     credentials: true,
   })
 );
@@ -46,6 +53,7 @@ app.use('/api/v1/newsletter', newsletterRoutes);
 app.use('/api/v1/reviews', reviewRoutes);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/activity', activityRoutes);
+app.use('/api/v1/support', supportRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

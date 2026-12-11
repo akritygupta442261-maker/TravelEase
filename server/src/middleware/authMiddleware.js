@@ -19,8 +19,11 @@ export const protect = asyncHandler(async (req, _res, next) => {
   }
 
   const user = await User.findById(decoded.id);
-  if (!user || !user.isActive) {
-    throw new ApiError(401, 'Account not found or inactive');
+  if (!user) {
+    throw new ApiError(401, 'Account not found');
+  }
+  if (user.isActive === false) {
+    throw new ApiError(403, 'Your account has been blocked or deactivated');
   }
 
   req.user = user;

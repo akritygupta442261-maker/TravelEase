@@ -2,15 +2,20 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Activity,
   BarChart3,
+  CalendarCheck,
+  CreditCard,
   Heart,
   LayoutDashboard,
+  LifeBuoy,
   LineChart,
   LogOut,
   MapPin,
   Menu,
   MessageSquare,
   Moon,
+  Package,
   Settings,
   Shield,
   Sun,
@@ -37,9 +42,14 @@ const NAV_LINKS = [
 
 export const ADMIN_NAV_ITEMS = [
   { id: 'overview', label: 'Dashboard', icon: BarChart3 },
-  { id: 'users', label: 'Users', icon: Users },
+  { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
+  { id: 'payments', label: 'Payments', icon: CreditCard },
+  { id: 'packages', label: 'Packages', icon: Package },
   { id: 'destinations', label: 'Destinations', icon: MapPin },
+  { id: 'users', label: 'Users', icon: Users },
   { id: 'reviews', label: 'Reviews', icon: MessageSquare },
+  { id: 'support', label: 'Support', icon: LifeBuoy },
+  { id: 'activities', label: 'Activity Logs', icon: Activity },
   { id: 'coupons', label: 'Coupons', icon: Tag },
   { id: 'analytics', label: 'Reports & Analytics', icon: LineChart },
   { id: 'settings', label: 'Settings', icon: Settings },

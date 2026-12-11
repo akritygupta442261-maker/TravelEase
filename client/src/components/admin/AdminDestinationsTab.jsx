@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Edit3, Plus, Search, Star, Trash2 } from 'lucide-react';
 import Modal from '../Modal';
-import { EmptyState, formatCurrency } from './AdminShared';
+import { ConfirmDialog, EmptyState, formatCurrency } from './AdminShared';
 
 const CATEGORIES = [
   'Adventure',
@@ -33,6 +33,8 @@ const EMPTY_DEST = {
 
 export default function AdminDestinationsTab({ destinations = [], onSave, onDelete }) {
   const [search, setSearch] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [modal, setModal] = useState({ open: false, editId: null, form: EMPTY_DEST });
 
   const filtered = useMemo(() => {
@@ -174,7 +176,7 @@ export default function AdminDestinationsTab({ destinations = [], onSave, onDele
                 </button>
                 <button
                   type="button"
-                  onClick={() => onDelete(dest._id, dest.name)}
+                  onClick={() => setConfirmDelete(dest)}
                   aria-label={`Delete ${dest.name}`}
                   className="rounded-full border border-red-200 p-2 text-red-700 hover:bg-red-50"
                 >
@@ -314,6 +316,26 @@ export default function AdminDestinationsTab({ destinations = [], onSave, onDele
           </button>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmDelete)}
+        danger
+        loading={deleting}
+        title="Delete Destination"
+        description={`Are you sure you want to delete "${confirmDelete?.name}"? Associated packages or historical bookings will not be deleted.`}
+        confirmLabel="Delete Destination"
+        onConfirm={async () => {
+          if (!confirmDelete) return;
+          setDeleting(true);
+          try {
+            await onDelete(confirmDelete._id, confirmDelete.name);
+            setConfirmDelete(null);
+          } finally {
+            setDeleting(false);
+          }
+        }}
+        onClose={() => setConfirmDelete(null)}
+      />
     </div>
   );
 }

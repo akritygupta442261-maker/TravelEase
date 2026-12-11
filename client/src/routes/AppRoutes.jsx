@@ -17,6 +17,7 @@ const AdminAuthPage = lazy(() => import('../pages/AdminAuthPage'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const CheckoutPage = lazy(() => import('../pages/CheckoutPage'));
 const BookingConfirmationPage = lazy(() => import('../pages/BookingConfirmationPage'));
+const TicketVerificationPage = lazy(() => import('../pages/TicketVerificationPage'));
 const AdminDashboardPage = lazy(() => import('../pages/AdminDashboardPage'));
 
 function ScrollToTop() {
@@ -47,6 +48,8 @@ export default function AppRoutes() {
             <Route path="/dashboard" element={<ProtectedRoute><UserOnlyRoute><DashboardPage /></UserOnlyRoute></ProtectedRoute>} />
             <Route path="/checkout/:slug" element={<ProtectedRoute><UserOnlyRoute><CheckoutPage /></UserOnlyRoute></ProtectedRoute>} />
             <Route path="/bookings/:code" element={<ProtectedRoute><UserOnlyRoute><BookingConfirmationPage /></UserOnlyRoute></ProtectedRoute>} />
+            <Route path="/verify-ticket" element={<TicketVerificationPage />} />
+            <Route path="/verify-ticket/:ticketId" element={<TicketVerificationPage />} />
             <Route path="/admin" element={<AdminRoute><AdminDashboardPage /></AdminRoute>} />
             <Route path="/admin/*" element={<AdminRoute><Navigate to="/admin" replace /></AdminRoute>} />
             <Route path="*" element={<UserOnlyRoute><HomePage /></UserOnlyRoute>} />

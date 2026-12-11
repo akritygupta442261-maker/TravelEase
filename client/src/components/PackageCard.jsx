@@ -8,6 +8,14 @@ import { formatCurrency } from '../utils/formatters';
 
 export default function PackageCard({ pkg, index = 0 }) {
   const [itineraryOpen, setItineraryOpen] = useState(false);
+  const destinationLabel =
+    pkg.destinationName ||
+    (typeof pkg.destination === 'object'
+      ? `${pkg.destination?.name || ''}${pkg.destination?.country ? `, ${pkg.destination.country}` : ''}`
+      : pkg.destination) ||
+    'Curated Destination';
+  const itinerary = Array.isArray(pkg.itinerary) ? pkg.itinerary : [];
+  const includedServices = Array.isArray(pkg.includedServices) ? pkg.includedServices : [];
 
   return (
     <>
@@ -31,7 +39,7 @@ export default function PackageCard({ pkg, index = 0 }) {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-500">
               <span className="inline-flex items-center gap-1.5 font-medium text-ocean-800">
                 <MapPin className="h-3.5 w-3.5 text-gold-600" />
-                {pkg.destination}
+                {destinationLabel}
               </span>
               <span className="inline-flex items-center gap-1 font-medium text-ink-700">
                 <Star className="h-3.5 w-3.5 fill-gold-500 text-gold-500" />
@@ -52,12 +60,12 @@ export default function PackageCard({ pkg, index = 0 }) {
                 className="inline-flex items-center gap-1.5 font-semibold text-ocean-800 underline decoration-gold-500/60 underline-offset-4 transition hover:text-gold-600"
               >
                 <CalendarDays className="h-3.5 w-3.5" />
-                View Itinerary ({pkg.itinerary.length} phases)
+                View Itinerary ({itinerary.length} {itinerary.length === 1 ? 'phase' : 'phases'})
               </button>
             </div>
 
             <ul className="mt-5 grid gap-2 sm:grid-cols-2">
-              {pkg.includedServices.map((service) => (
+              {includedServices.map((service) => (
                 <li key={service} className="flex items-start gap-2 text-xs leading-relaxed text-ink-700">
                   <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ocean-700" />
                   <span>{service}</span>
@@ -79,14 +87,21 @@ export default function PackageCard({ pkg, index = 0 }) {
         </div>
       </motion.article>
 
-      <Modal isOpen={itineraryOpen} onClose={() => setItineraryOpen(false)} subtitle={`${pkg.destination} · ${pkg.duration}`} title={pkg.title}>
+      <Modal isOpen={itineraryOpen} onClose={() => setItineraryOpen(false)} subtitle={`${destinationLabel} · ${pkg.duration}`} title={pkg.title}>
         <div className="space-y-4">
-          {pkg.itinerary.map((step) => (
-            <div key={step.day} className="rounded-2xl border border-ink-900/10 bg-sand-100/60 p-4">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-gold-600">{step.day}</span>
-              <h4 className="mt-1 font-editorial text-xl font-semibold text-ocean-950">{step.title}</h4>
+          {itinerary.length > 0 ? (
+            itinerary.map((step) => (
+              <div key={step.day} className="rounded-2xl border border-ink-900/10 bg-sand-100/60 p-4">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.22em] text-gold-600">{step.day}</span>
+                <h4 className="mt-1 font-editorial text-xl font-semibold text-ocean-950">{step.title}</h4>
+                {step.detail && <p className="mt-1 text-xs text-ink-600">{step.detail}</p>}
+              </div>
+            ))
+          ) : (
+            <div className="rounded-2xl border border-ink-900/10 bg-sand-100/60 p-4 text-sm text-ink-700">
+              {pkg.description}
             </div>
-          ))}
+          )}
           <div className="flex justify-end pt-2">
             <Link to={`/packages/${pkg.slug}`} onClick={() => setItineraryOpen(false)} className="rounded-full bg-ocean-900 px-6 py-2.5 text-xs font-semibold uppercase tracking-[0.18em] text-ivory-50">
               Continue to Booking

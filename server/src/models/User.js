@@ -26,19 +26,28 @@ const userSchema = new mongoose.Schema(
     resetPasswordExpires: { type: Date, select: false },
     lastLoginAt: { type: Date, default: null },
     isActive: { type: Boolean, default: true },
+    blockedAt: { type: Date, default: null },
+    blockedReason: { type: String, trim: true, maxlength: 300, default: '' },
+    blockedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }
 );
 
 userSchema.pre('save', async function hashPassword(next) {
   if (!this.isModified('passwordHash')) return next();
+  if (/^\$2[aby]\$\d{2}\$.{53}$/.test(this.passwordHash || '')) return next();
   const salt = await bcrypt.genSalt(12);
   this.passwordHash = await bcrypt.hash(this.passwordHash, salt);
   next();
 });
 
 userSchema.methods.comparePassword = async function comparePassword(candidate) {
-  return bcrypt.compare(candidate, this.passwordHash);
+  const hash = this.passwordHash || this.get?.('password');
+  if (!hash || !candidate) return false;
+  if (/^\$2[aby]\$\d{2}\$/.test(hash)) {
+    return bcrypt.compare(candidate, hash);
+  }
+  return false;
 };
 
 const User = mongoose.model('User', userSchema);

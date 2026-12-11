@@ -13,6 +13,8 @@ export default function AuthPage({ mode = 'login' }) {
 
   const isRegister = mode === 'register';
   const redirectTo = location.state?.from?.pathname || '/dashboard';
+  const redirectSearch = location.state?.from?.search || '';
+  const redirectState = location.state?.from?.state;
 
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
@@ -54,7 +56,10 @@ export default function AuthPage({ mode = 'login' }) {
             ? 'TravelEase operations console unlocked.'
             : 'Your personal concierge dashboard is ready.',
       });
-      navigate(signedInUser.role === 'admin' ? '/admin' : redirectTo, { replace: true });
+      navigate(
+        signedInUser.role === 'admin' ? '/admin' : `${redirectTo}${redirectSearch}`,
+        { replace: true, state: signedInUser.role === 'admin' ? undefined : redirectState }
+      );
     } catch (err) {
       setErrorMsg(err.message || 'Authentication failed.');
     } finally {

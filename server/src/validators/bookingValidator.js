@@ -20,7 +20,10 @@ export const createBookingSchema = z.object({
     specialRequests: z.string().trim().max(500).optional().default(''),
   }),
   couponCode: z.string().trim().max(32).optional().nullable(),
+  saveForLater: z.boolean().optional().default(false),
 });
+
+export const updateBookingSchema = createBookingSchema.partial();
 
 export const cancelBookingSchema = z.object({
   reason: z.string().trim().max(300).optional().default('Traveler requested cancellation'),

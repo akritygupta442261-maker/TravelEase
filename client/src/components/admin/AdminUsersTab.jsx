@@ -1,12 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Search, ShieldAlert, UserCheck, UserX } from 'lucide-react';
-import { EmptyState, StatusBadge, formatAdminDate, formatAdminDateTime, formatCurrency } from './AdminShared';
+import { AlertTriangle, Search, ShieldAlert, UserCheck, UserX } from 'lucide-react';
+import Modal from '../Modal';
+import {
+  EmptyState,
+  PaginationBar,
+  StatusBadge,
+  formatAdminDate,
+  formatAdminDateTime,
+  formatCurrency,
+} from './AdminShared';
+
+const PAGE_SIZE = 10;
 
 export default function AdminUsersTab({ users = [], currentUserId, onToggleActive }) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState(null);
+  const [confirmUser, setConfirmUser] = useState(null);
+  const [blockReason, setBlockReason] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -14,7 +27,7 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
       if (roleFilter !== 'all' && u.role !== roleFilter) return false;
       const active = u.isActive !== false;
       if (statusFilter === 'active' && !active) return false;
-      if (statusFilter === 'inactive' && active) return false;
+      if (statusFilter === 'blocked' && active) return false;
       if (q) {
         const hay = `${u.name || ''} ${u.email || ''} ${u.phone || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -23,10 +36,17 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
     });
   }, [users, search, roleFilter, statusFilter]);
 
-  const handleToggle = async (u) => {
-    setBusyId(u._id);
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const paged = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const handleConfirmToggle = async () => {
+    if (!confirmUser) return;
+    setBusyId(confirmUser._id);
     try {
-      await onToggleActive(u);
+      await onToggleActive(confirmUser, confirmUser.isActive !== false ? blockReason.trim() : '');
+      setConfirmUser(null);
+      setBlockReason('');
     } finally {
       setBusyId(null);
     }
@@ -70,8 +90,8 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
           className="rounded-2xl border border-ink-900/10 bg-sand-100/80 px-3.5 py-2.5 text-xs font-semibold text-ocean-950 focus:outline-none sm:col-span-3"
         >
           <option value="all">All Statuses</option>
-          <option value="active">Active Only</option>
-          <option value="inactive">Suspended Only</option>
+          <option value="active">Active Users</option>
+          <option value="blocked">Blocked Users</option>
         </select>
       </div>
 
@@ -93,7 +113,7 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-900/10">
-                {filtered.map((u) => {
+                {paged.map((u) => {
                   const isActive = u.isActive !== false;
                   const isSelf = currentUserId && String(u._id) === String(currentUserId);
                   return (
@@ -101,6 +121,9 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
                       <td className="px-5 py-4">
                         <p className="font-semibold text-ocean-950">{u.name}</p>
                         <p className="text-xs text-ink-500">{u.email}</p>
+                        {!isActive && u.blockedReason && (
+                          <p className="mt-1 text-[11px] text-red-600">Reason: {u.blockedReason}</p>
+                        )}
                       </td>
                       <td className="px-4 py-4">
                         <StatusBadge label={u.role || 'user'} />
@@ -112,7 +135,12 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
                         <span className="block text-ink-500">{formatCurrency(u.totalSpent ?? 0)}</span>
                       </td>
                       <td className="px-4 py-4">
-                        <StatusBadge label={isActive ? 'Active' : 'Suspended'} />
+                        <StatusBadge label={isActive ? 'Active' : 'Blocked'} />
+                        {!isActive && u.blockedAt && (
+                          <span className="mt-1 block text-[10px] text-ink-400">
+                            Blocked {formatAdminDate(u.blockedAt)}
+                          </span>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-right">
                         {isSelf ? (
@@ -123,7 +151,10 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
                           <button
                             type="button"
                             disabled={busyId === u._id}
-                            onClick={() => handleToggle(u)}
+                            onClick={() => {
+                              setBlockReason('');
+                              setConfirmUser(u);
+                            }}
                             className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
                               isActive
                                 ? 'border border-red-200 text-red-700 hover:bg-red-50'
@@ -131,7 +162,7 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
                             }`}
                           >
                             {isActive ? <UserX className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />}
-                            {isActive ? 'Deactivate' : 'Activate'}
+                            {isActive ? 'Block User' : 'Unblock'}
                           </button>
                         )}
                       </td>
@@ -141,8 +172,98 @@ export default function AdminUsersTab({ users = [], currentUserId, onToggleActiv
               </tbody>
             </table>
           </div>
+          <div className="border-t border-ink-900/10 p-3">
+            <PaginationBar
+              page={safePage}
+              totalPages={totalPages}
+              totalItems={filtered.length}
+              pageSize={PAGE_SIZE}
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       )}
+
+      <Modal
+        isOpen={Boolean(confirmUser)}
+        onClose={() => {
+          setConfirmUser(null);
+          setBlockReason('');
+        }}
+        subtitle="Account Access Control"
+        title={confirmUser?.isActive !== false ? 'Block User Account' : 'Unblock User Account'}
+      >
+        {confirmUser && (
+          <div className="space-y-4 text-sm text-ink-700">
+            <div className="flex items-start gap-3">
+              <span
+                className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
+                  confirmUser.isActive !== false ? 'bg-red-500/15 text-red-600' : 'bg-emerald-500/15 text-emerald-700'
+                }`}
+              >
+                <AlertTriangle className="h-5 w-5" />
+              </span>
+              <p className="text-xs leading-relaxed text-ink-600">
+                {confirmUser.isActive !== false
+                  ? `Block ${confirmUser.name} (${confirmUser.email})? They will immediately lose session access and cannot log in until unblocked. Existing booking and wishlist records remain preserved.`
+                  : `Restore account access for ${confirmUser.name} (${confirmUser.email})? They will be able to sign in again immediately.`}
+              </p>
+            </div>
+
+            {confirmUser.isActive !== false ? (
+              <div>
+                <label
+                  htmlFor="admin-block-reason"
+                  className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-ink-500"
+                >
+                  Blocking Reason (Optional)
+                </label>
+                <textarea
+                  id="admin-block-reason"
+                  rows={3}
+                  value={blockReason}
+                  onChange={(e) => setBlockReason(e.target.value)}
+                  placeholder="e.g., Repeated fraudulent demo attempts or policy violation..."
+                  className="w-full rounded-2xl border border-ink-900/15 bg-sand-100/60 px-3.5 py-2.5 text-xs text-ink-900 placeholder:text-ink-400 focus:border-ocean-700 focus:outline-none"
+                />
+              </div>
+            ) : (
+              confirmUser.blockedReason && (
+                <div className="rounded-2xl border border-ink-900/10 bg-sand-100/70 p-3 text-xs text-ink-600">
+                  <strong>Previous Block Reason:</strong> {confirmUser.blockedReason}
+                </div>
+              )
+            )}
+
+            <div className="flex justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmUser(null);
+                  setBlockReason('');
+                }}
+                className="rounded-full border border-ink-900/15 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-ink-600 hover:bg-sand-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(busyId)}
+                onClick={handleConfirmToggle}
+                className={`rounded-full px-5 py-2 text-xs font-semibold uppercase tracking-wider text-white disabled:opacity-60 ${
+                  confirmUser.isActive !== false ? 'bg-red-600 hover:bg-red-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {busyId
+                  ? 'Working...'
+                  : confirmUser.isActive !== false
+                  ? 'Confirm Block'
+                  : 'Confirm Unblock'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

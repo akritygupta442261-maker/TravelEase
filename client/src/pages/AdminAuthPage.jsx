@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, KeyRound, Shield, ShieldCheck } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, KeyRound, Shield, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
-const DEV_ADMIN_CODE = 'TRAVELEASE-ADMIN-2026';
+const DEV_ADMIN_CODE = 'TRAVELEASE-DEMO-2026';
 
 export default function AdminAuthPage({ mode = 'login' }) {
   const navigate = useNavigate();
@@ -28,6 +28,27 @@ export default function AdminAuthPage({ mode = 'login' }) {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const handleCopyInviteCode = async () => {
+    try {
+      await navigator.clipboard?.writeText(DEV_ADMIN_CODE);
+      setCopiedCode(true);
+      showToast({
+        type: 'success',
+        title: 'Invitation Code Copied',
+        description: `${DEV_ADMIN_CODE} copied to clipboard.`,
+      });
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      setForm((prev) => ({ ...prev, adminAccessCode: DEV_ADMIN_CODE }));
+      showToast({
+        type: 'info',
+        title: 'Invitation Code Filled',
+        description: `${DEV_ADMIN_CODE} entered into the form.`,
+      });
+    }
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -72,7 +93,7 @@ export default function AdminAuthPage({ mode = 'login' }) {
       navigate(redirectTo, { replace: true });
     } catch (err) {
       // Offer clean Demo fallback notice if server is unreachable and code matches local dev key
-      if (err.message.includes('Network') || err.message.includes('Unable to reach')) {
+      if (err.isNetworkError || err.message.includes('Network') || err.message.includes('Unable to reach')) {
         if (isRegister && form.adminAccessCode.trim() === DEV_ADMIN_CODE) {
           const demoAdmin = enterDemoSession('admin', {
             name: form.name.trim(),
@@ -191,12 +212,32 @@ export default function AdminAuthPage({ mode = 'login' }) {
 
           {isRegister && (
             <div>
-              <div className="flex items-center justify-between">
-                <label htmlFor="admin-code" className="block text-xs font-medium text-ivory-200">
-                  Admin Access Code
-                </label>
-                <span className="text-[10px] text-gold-300">Dev key: {DEV_ADMIN_CODE}</span>
+              <div className="mb-2 rounded-2xl border border-gold-400/30 bg-ocean-950/65 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-gold-300">
+                      Demo Admin Invitation Code
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs font-semibold text-white">
+                      {DEV_ADMIN_CODE}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyInviteCode}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-gold-400/40 bg-ocean-900 px-2.5 py-1 text-[11px] font-semibold text-gold-300 transition hover:bg-gold-400 hover:text-ocean-950"
+                  >
+                    {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedCode ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-ivory-200/65">
+                  For Academic Demonstration Only
+                </p>
               </div>
+              <label htmlFor="admin-code" className="block text-xs font-medium text-ivory-200">
+                Admin Access Code
+              </label>
               <div className="relative mt-1.5">
                 <input
                   id="admin-code"

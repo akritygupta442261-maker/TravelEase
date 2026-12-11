@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
+  ArrowRightCircle,
   Calendar,
   CalendarCheck,
   CheckCircle2,
@@ -8,15 +9,54 @@ import {
   CreditCard,
   Eye,
   FileText,
-  Lock,
   MapPin,
-  ShieldCheck,
+  Printer,
+  QrCode,
+  RefreshCw,
+  RotateCcw,
   Users,
   XCircle,
 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
-import { createPaymentOrder, verifyBookingPayment } from '../services/bookingService';
+import {
+  createPaymentOrder,
+  fetchBookingPaymentStatus,
+  verifyBookingPayment,
+} from '../services/bookingService';
+import DashboardMyPayments from './DashboardMyPayments';
+import DemoPaymentModal from './DemoPaymentModal';
+import DigitalTicketCard from './DigitalTicketCard';
 import Modal from './Modal';
+
+function getPaymentBadgeMeta(paymentStatus) {
+  const s = String(paymentStatus || 'Pending').toUpperCase();
+  if (s === 'PAID' || s === 'SUCCESS') {
+    return {
+      label: 'SUCCESS',
+      classes: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-800',
+    };
+  }
+  if (s === 'FAILED') {
+    return {
+      label: 'FAILED',
+      classes: 'border-red-500/35 bg-red-500/15 text-red-700',
+    };
+  }
+  if (s === 'REFUNDED') {
+    return {
+      label: 'REFUNDED',
+      classes: 'border-slate-400/40 bg-slate-500/15 text-slate-700',
+    };
+  }
+  return {
+    label: 'PENDING',
+    classes: 'border-amber-500/35 bg-amber-500/15 text-amber-800',
+  };
+}
+
+const PACKAGES_FALLBACK_SLUG = 'bali-sacred-terraces-and-cliffside-retreat';
+const DEFAULT_BOOKING_IMAGE =
+  'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80';
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -66,7 +106,7 @@ export function isSavedPendingBooking(booking) {
 export function isConfirmedPaidBooking(booking) {
   const status = String(booking?.status || '').toUpperCase();
   const paymentStatus = String(booking?.paymentStatus || '').toUpperCase();
-  return status === 'CONFIRMED' && paymentStatus === 'PAID';
+  return (status === 'CONFIRMED' || status === 'COMPLETED') && paymentStatus === 'PAID';
 }
 
 export function isCancellationAllowedByPolicy(booking) {
@@ -106,21 +146,47 @@ export default function DashboardBookingSections({
   bookings = [],
   loading = false,
   isDemo = false,
+  showSaved = true,
+  showConfirmed = true,
+  showPaymentHistory = false,
   onBookingUpdated,
   onRequestCancel,
   onNotify,
 }) {
+  const navigate = useNavigate();
   const [payingId, setPayingId] = useState(null);
+  const [simulatingDemo, setSimulatingDemo] = useState(false);
+  const [checkingId, setCheckingId] = useState(null);
   const [demoPayModal, setDemoPayModal] = useState(null);
-  const [modalView, setModalView] = useState({ type: null, booking: null });
+  const [modalView, setModalView] = useState({ type: null, booking: null, paymentInfo: null });
+  const paymentLockRef = useRef(false);
 
   const savedBookings = bookings.filter(isSavedPendingBooking);
   const confirmedTrips = bookings.filter(isConfirmedPaidBooking);
+  const cancelledBookings = bookings.filter(
+    (b) => String(b?.status || '').toUpperCase() === 'CANCELLED'
+  );
+
+  const handleContinueBooking = (booking) => {
+    const slug = booking.package?.slug || PACKAGES_FALLBACK_SLUG;
+    navigate(`/checkout/${slug}?bookingId=${booking._id}`, {
+      state: { savedBooking: booking },
+    });
+  };
 
   const handlePayNow = async (booking) => {
     setPayingId(booking._id);
     try {
       const order = await createPaymentOrder(booking._id, { isDemo });
+      const activeBooking = order.pricing ? { ...booking, pricing: order.pricing } : booking;
+      if (order.priceChanged) {
+        onBookingUpdated?.(activeBooking);
+        onNotify?.({
+          type: 'info',
+          title: 'Package Price Updated',
+          description: `Total updated from ${formatCurrency(order.previousTotal)} to ${formatCurrency(order.updatedTotal)} before payment.`,
+        });
+      }
 
       if (order.mode === 'Razorpay' && order.keyId) {
         const scriptLoaded = await loadRazorpayScript();
@@ -130,19 +196,19 @@ export default function DashboardBookingSections({
           amount: order.amount,
           currency: order.currency,
           name: 'TravelEase Voyages',
-          description: `${booking.package?.title || booking.destinationName} (${booking.bookingCode})`,
+          description: `${activeBooking.package?.title || activeBooking.destinationName} (${activeBooking.bookingCode})`,
           order_id: order.orderId,
           prefill: {
-            name: booking.leadContact?.name || '',
-            email: booking.leadContact?.email || '',
-            contact: booking.leadContact?.phone || '',
+            name: activeBooking.leadContact?.name || '',
+            email: activeBooking.leadContact?.email || '',
+            contact: activeBooking.leadContact?.phone || '',
           },
           theme: { color: '#0B2B26' },
           handler: async (response) => {
             try {
               const verified = await verifyBookingPayment(
                 {
-                  bookingId: booking._id,
+                  bookingId: activeBooking._id,
                   mode: 'Razorpay',
                   razorpay_order_id: response.razorpay_order_id,
                   razorpay_payment_id: response.razorpay_payment_id,
@@ -166,7 +232,7 @@ export default function DashboardBookingSections({
         return;
       }
 
-      setDemoPayModal({ booking, order });
+      setDemoPayModal({ booking: activeBooking, order });
     } catch (err) {
       onNotify?.({ type: 'error', title: 'Unable to initiate payment', description: err.message });
     } finally {
@@ -174,25 +240,66 @@ export default function DashboardBookingSections({
     }
   };
 
-  const handleAuthorizeDemoPayment = async () => {
-    if (!demoPayModal) return;
+  const handleSimulateDemoPayment = async ({ method, outcome }) => {
+    if (!demoPayModal || paymentLockRef.current) return;
+    paymentLockRef.current = true;
+    setSimulatingDemo(true);
     setPayingId(demoPayModal.booking._id);
     try {
-      const confirmed = await verifyBookingPayment(
-        { bookingId: demoPayModal.booking._id, mode: 'Demo' },
+      const updated = await verifyBookingPayment(
+        {
+          bookingId: demoPayModal.booking._id,
+          mode: 'Demo',
+          method,
+          outcome,
+        },
         { isDemo }
       );
       setDemoPayModal(null);
-      onBookingUpdated?.(confirmed);
-      onNotify?.({
-        type: 'success',
-        title: 'Payment Confirmed',
-        description: `Booking ${confirmed.bookingCode} is now in My Confirmed Trips.`,
-      });
+      if (updated) onBookingUpdated?.(updated);
+
+      if (outcome === 'SUCCESS') {
+        onNotify?.({
+          type: 'success',
+          title: 'Demo Payment Verified',
+          description: `Booking ${updated.bookingCode} confirmed with QR Ticket ${updated.ticketId || ''}.`,
+        });
+      } else if (outcome === 'FAILED') {
+        onNotify?.({
+          type: 'error',
+          title: 'Demo Payment Failed',
+          description: `Transaction ${updated?.razorpayPaymentId || ''} failed. Click Retry Payment anytime.`,
+        });
+      } else {
+        onNotify?.({
+          type: 'info',
+          title: 'Demo Payment Pending',
+          description: 'Status remains PENDING until payment completes.',
+        });
+      }
     } catch (err) {
       onNotify?.({ type: 'error', title: 'Payment verification failed', description: err.message });
     } finally {
+      paymentLockRef.current = false;
+      setSimulatingDemo(false);
       setPayingId(null);
+    }
+  };
+
+  const handleCheckPaymentStatus = async (booking) => {
+    setCheckingId(booking._id);
+    try {
+      const info = await fetchBookingPaymentStatus(booking._id, { isDemo });
+      setModalView({ type: 'payment', booking, paymentInfo: info });
+      onNotify?.({
+        type: 'info',
+        title: `Payment Status: ${getPaymentBadgeMeta(info.paymentStatus).label}`,
+        description: `Ref ${info.bookingCode} · Txn: ${info.transactionId || '—'}`,
+      });
+    } catch (err) {
+      onNotify?.({ type: 'error', title: 'Could not check status', description: err.message });
+    } finally {
+      setCheckingId(null);
     }
   };
 
@@ -203,6 +310,7 @@ export default function DashboardBookingSections({
   return (
     <div className="space-y-10">
       {/* 1. MY SAVED BOOKINGS */}
+      {showSaved && (
       <section aria-labelledby="saved-bookings-heading" className="space-y-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
@@ -237,49 +345,64 @@ export default function DashboardBookingSections({
             {savedBookings.map((bk) => {
               const expiryDate = getBookingExpiryDate(bk);
               const isBusy = payingId === bk._id;
+              const isChecking = checkingId === bk._id;
+              const isFailed = String(bk.paymentStatus).toUpperCase() === 'FAILED';
+              const payBadge = getPaymentBadgeMeta(bk.paymentStatus);
+              const modeLabel = String(bk.paymentMode || 'Demo').toUpperCase() === 'RAZORPAY' ? 'LIVE' : 'DEMO';
               return (
                 <article
                   key={bk._id}
                   className="flex flex-col justify-between gap-5 rounded-3xl border border-gold-400/30 bg-ivory-50 p-6 shadow-card lg:flex-row lg:items-center"
                 >
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold tracking-wider text-ocean-900">{bk.bookingCode}</span>
-                      <span className="rounded-full bg-gold-400/25 px-3 py-0.5 text-[11px] font-semibold text-ocean-950">
-                        {bk.paymentStatus === 'Failed' ? 'Payment Failed' : 'Pending Payment'}
-                      </span>
-                    </div>
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                    <img
+                      src={bk.package?.image || DEFAULT_BOOKING_IMAGE}
+                      alt={bk.destinationName}
+                      className="h-24 w-full shrink-0 rounded-2xl object-cover sm:w-28"
+                    />
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold tracking-wider text-ocean-900">Booking ID: {bk.bookingCode}</span>
+                        <span className="rounded-full bg-gold-400/25 px-3 py-0.5 text-[11px] font-semibold text-ocean-950">
+                          {bk.status || 'Pending'}
+                        </span>
+                        <span className={`rounded-full border px-3 py-0.5 text-[11px] font-semibold ${payBadge.classes}`}>
+                          {payBadge.label} · {modeLabel}
+                        </span>
+                      </div>
 
-                    <h3 className="font-editorial text-2xl font-semibold text-ocean-950">
-                      {bk.package?.title || bk.destinationName}
-                    </h3>
+                      <h3 className="font-editorial text-2xl font-semibold text-ocean-950">
+                        {bk.package?.title || bk.destinationName}
+                      </h3>
 
-                    <div className="grid gap-x-6 gap-y-1.5 text-xs text-ink-600 sm:grid-cols-2 lg:grid-cols-3">
-                      <span className="inline-flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-gold-600" />
-                        <span><strong>Destination:</strong> {bk.destinationName}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-gold-600" />
-                        <span><strong>Travel Date:</strong> {bk.departureDate}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Users className="h-3.5 w-3.5 text-gold-600" />
-                        <span><strong>Travellers:</strong> {bk.travelersCount}</span>
-                      </span>
-                      <span>
-                        <strong>Booking Date:</strong> {formatDate(bk.createdAt)}
-                      </span>
-                      <span>
-                        <strong>Payment Status:</strong> {bk.paymentStatus || 'Pending'}
-                      </span>
-                      <span>
-                        <strong>Expires:</strong> {formatDateTime(expiryDate)}
-                      </span>
+                      <div className="grid gap-x-6 gap-y-1.5 text-xs text-ink-600 sm:grid-cols-2 lg:grid-cols-3">
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-gold-600" />
+                          <span><strong>Destination:</strong> {bk.destinationName}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Calendar className="h-3.5 w-3.5 text-gold-600" />
+                          <span><strong>Travel Date:</strong> {bk.departureDate}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Users className="h-3.5 w-3.5 text-gold-600" />
+                          <span><strong>Travellers:</strong> {bk.travelersCount}</span>
+                        </span>
+                        <span>
+                          <strong>Booking Date:</strong> {formatDate(bk.createdAt)}
+                        </span>
+                        <span>
+                          <strong>Transaction ID:</strong>{' '}
+                          <span className="font-mono text-[11px]">{bk.razorpayPaymentId || '—'}</span>
+                        </span>
+                        <span>
+                          <strong>Expires:</strong> {formatDateTime(expiryDate)}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 lg:justify-end">
+                  <div className="flex flex-wrap items-center gap-2 lg:justify-end">
                     <div className="mr-2 text-left lg:text-right">
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">Total Payable</p>
                       <p className="font-editorial text-2xl font-semibold text-ocean-950">
@@ -288,24 +411,47 @@ export default function DashboardBookingSections({
                     </div>
                     <button
                       type="button"
+                      onClick={() => handleContinueBooking(bk)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ocean-900/25 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-ocean-900 hover:text-ivory-50"
+                    >
+                      <ArrowRightCircle className="h-3.5 w-3.5" /> Continue Booking
+                    </button>
+                    <button
+                      type="button"
                       disabled={isBusy}
                       onClick={() => handlePayNow(bk)}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-gold-400 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ocean-950 transition hover:bg-gold-300 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-gold-400 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 transition hover:bg-gold-300 disabled:opacity-60"
                     >
-                      <CreditCard className="h-3.5 w-3.5" />
-                      {isBusy ? 'Processing...' : 'Pay Now'}
+                      {isFailed ? <RotateCcw className="h-3.5 w-3.5" /> : <CreditCard className="h-3.5 w-3.5" />}
+                      {isBusy ? 'Processing...' : isFailed ? 'Retry Payment' : 'Pay Now'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isChecking}
+                      onClick={() => handleCheckPaymentStatus(bk)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100 disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? 'animate-spin' : ''}`} />
+                      {isChecking ? 'Checking...' : 'Check Payment Status'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalView({ type: 'payment', booking: bk, paymentInfo: null })}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" /> Payment Details
                     </button>
                     <button
                       type="button"
                       onClick={() => setModalView({ type: 'details', booking: bk })}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100"
                     >
                       <Eye className="h-3.5 w-3.5" /> View Details
                     </button>
                     <button
                       type="button"
                       onClick={() => onRequestCancel?.(bk)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-red-300 px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-red-700 hover:bg-red-50"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-red-300 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-red-700 hover:bg-red-50"
                     >
                       <XCircle className="h-3.5 w-3.5" /> Cancel Booking
                     </button>
@@ -316,8 +462,10 @@ export default function DashboardBookingSections({
           </div>
         )}
       </section>
+      )}
 
       {/* 2. MY CONFIRMED TRIPS */}
+      {showConfirmed && (
       <section aria-labelledby="confirmed-trips-heading" className="space-y-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div>
@@ -358,6 +506,9 @@ export default function DashboardBookingSections({
             {confirmedTrips.map((bk) => {
               const canCancel = isCancellationAllowedByPolicy(bk);
               const confirmationDate = bk.confirmedAt || bk.updatedAt || bk.createdAt;
+              const isChecking = checkingId === bk._id;
+              const payBadge = getPaymentBadgeMeta(bk.paymentStatus);
+              const modeLabel = String(bk.paymentMode || 'Demo').toUpperCase() === 'RAZORPAY' ? 'LIVE' : 'DEMO';
               return (
                 <article
                   key={bk._id}
@@ -369,8 +520,8 @@ export default function DashboardBookingSections({
                       <span className="rounded-full bg-ocean-900 px-3 py-0.5 text-[11px] font-semibold text-ivory-50">
                         {bk.status}
                       </span>
-                      <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-0.5 text-[11px] font-semibold text-emerald-800">
-                        {bk.paymentStatus} ({bk.paymentMode})
+                      <span className={`rounded-full border px-3 py-0.5 text-[11px] font-semibold ${payBadge.classes}`}>
+                        {payBadge.label} · {modeLabel}
                       </span>
                     </div>
 
@@ -392,7 +543,8 @@ export default function DashboardBookingSections({
                         <span><strong>Travellers:</strong> {bk.travelersCount}</span>
                       </span>
                       <span>
-                        <strong>Payment Status:</strong> {bk.paymentStatus}
+                        <strong>Transaction ID:</strong>{' '}
+                        <span className="font-mono text-[11px]">{bk.razorpayPaymentId || '—'}</span>
                       </span>
                       <span>
                         <strong>Confirmed On:</strong> {formatDateTime(confirmationDate)}
@@ -409,10 +561,33 @@ export default function DashboardBookingSections({
                     </div>
                     <button
                       type="button"
+                      onClick={() => setModalView({ type: 'ticket', booking: bk })}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-gold-400 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 transition hover:bg-gold-300"
+                    >
+                      <QrCode className="h-3.5 w-3.5" /> View Ticket
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setModalView({ type: 'details', booking: bk })}
                       className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100"
                     >
                       <Eye className="h-3.5 w-3.5" /> Booking Details
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalView({ type: 'payment', booking: bk, paymentInfo: null })}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" /> Payment Details
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isChecking}
+                      onClick={() => handleCheckPaymentStatus(bk)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100 disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? 'animate-spin' : ''}`} />
+                      {isChecking ? 'Checking...' : 'Check Status'}
                     </button>
                     <button
                       type="button"
@@ -444,65 +619,208 @@ export default function DashboardBookingSections({
           </div>
         )}
       </section>
+      )}
+
+      {/* 2B. CANCELLED BOOKINGS (if any) */}
+      {showConfirmed && cancelledBookings.length > 0 && (
+        <section aria-labelledby="cancelled-trips-heading" className="space-y-4 border-t border-ink-900/10 pt-8">
+          <div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.22em] text-red-700">
+              <XCircle className="h-3.5 w-3.5" /> Cancelled Reservations
+            </span>
+            <h2 id="cancelled-trips-heading" className="mt-1 font-editorial text-2xl text-ocean-950">
+              Cancelled Bookings ({cancelledBookings.length})
+            </h2>
+          </div>
+          <div className="space-y-3">
+            {cancelledBookings.map((bk) => (
+              <article
+                key={bk._id}
+                className="flex flex-col justify-between gap-4 rounded-3xl border border-red-200 bg-ivory-50 p-5 shadow-card sm:flex-row sm:items-center"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-ocean-950">{bk.bookingCode}</span>
+                    <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-[11px] font-semibold text-red-800">
+                      Cancelled · Ticket Invalid
+                    </span>
+                    {bk.refundDetails?.status && bk.refundDetails.status !== 'None' && (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                        Refund: {bk.refundDetails.status}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="font-editorial text-xl font-semibold text-ocean-950">
+                    {bk.package?.title || bk.destinationName}
+                  </h3>
+                  <p className="text-xs text-ink-500">
+                    {bk.destinationName} · Departure {bk.departureDate}
+                    {bk.cancellationReason ? ` · ${bk.cancellationReason}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {bk.ticketId && (
+                    <Link
+                      to={`/verify-ticket/${encodeURIComponent(bk.ticketId)}`}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-red-300 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-red-700 hover:bg-red-50"
+                    >
+                      <QrCode className="h-3.5 w-3.5" /> Check Ticket Validity
+                    </Link>
+                  )}
+                  <Link
+                    to={`/bookings/${bk.bookingCode}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-ink-900/15 px-3.5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950 hover:bg-sand-100"
+                  >
+                    <Eye className="h-3.5 w-3.5" /> View Record
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 3. INTEGRATED PAYMENT HISTORY & RECEIPTS */}
+      {showPaymentHistory && (
+        <div className="border-t border-ink-900/10 pt-8">
+          <DashboardMyPayments
+            isDemo={isDemo}
+            syncTrigger={bookings}
+            onBookingUpdated={onBookingUpdated}
+            onNotify={onNotify}
+          />
+        </div>
+      )}
 
       {/* SAVED BOOKING DEMO PAYMENT MODAL */}
-      <Modal
+      <DemoPaymentModal
         isOpen={Boolean(demoPayModal)}
-        onClose={() => setDemoPayModal(null)}
-        subtitle="DEMO MODE · Saved Booking Payment"
-        title="Complete Saved Booking Payment"
-      >
-        {demoPayModal && (
-          <div className="space-y-5 text-sm text-ink-700">
-            <div className="rounded-2xl border border-gold-500/40 bg-sand-100 p-4">
-              <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ocean-900">
-                <ShieldCheck className="h-4 w-4 text-gold-600" /> DEMO MODE Active
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-ink-600">
-                Continuing payment for your saved reservation without re-entering traveler details. No real INR is charged.
-              </p>
-            </div>
-            <div className="space-y-2 rounded-2xl bg-ivory-50 p-4 text-xs">
-              <p><strong>Package:</strong> {demoPayModal.booking.package?.title || demoPayModal.booking.destinationName}</p>
-              <p><strong>Booking Reference:</strong> {demoPayModal.booking.bookingCode}</p>
-              <p><strong>Order ID:</strong> {demoPayModal.order.orderId}</p>
-              <p><strong>Amount Payable:</strong> {formatCurrency(demoPayModal.booking.pricing?.totalAmount || 0)}</p>
-            </div>
-            <div className="flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setDemoPayModal(null)}
-                className="rounded-full border border-ink-900/15 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-ink-700"
-              >
-                Later
-              </button>
-              <button
-                type="button"
-                disabled={payingId === demoPayModal.booking._id}
-                onClick={handleAuthorizeDemoPayment}
-                className="inline-flex items-center gap-2 rounded-full bg-ocean-900 px-6 py-2.5 text-xs font-semibold uppercase tracking-wider text-ivory-50 hover:bg-ocean-800"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                {payingId === demoPayModal.booking._id ? 'Verifying...' : 'Authorize Demo Payment'}
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
+        onClose={() => { if (!simulatingDemo) setDemoPayModal(null); }}
+        booking={demoPayModal?.booking}
+        order={demoPayModal?.order}
+        processing={simulatingDemo}
+        onSimulateOutcome={handleSimulateDemoPayment}
+      />
 
-      {/* DETAILS / PAYMENT RECEIPT / TRAVELLER DETAILS MODAL */}
+      {/* DETAILS / PAYMENT / RECEIPT / TRAVELLER DETAILS / TICKET MODAL */}
       <Modal
         isOpen={Boolean(modalView.booking)}
-        onClose={() => setModalView({ type: null, booking: null })}
+        onClose={() => setModalView({ type: null, booking: null, paymentInfo: null })}
+        maxWidth={modalView.type === 'ticket' ? 'max-w-4xl' : 'max-w-2xl'}
         subtitle={modalView.booking?.bookingCode}
         title={
-          modalView.type === 'receipt'
+          modalView.type === 'ticket'
+            ? 'Digital Travel Ticket'
+            : modalView.type === 'receipt'
             ? 'Payment Receipt'
             : modalView.type === 'travellers'
             ? 'Traveller Details'
+            : modalView.type === 'payment'
+            ? 'Payment & Transaction Details'
             : 'Booking Details'
         }
       >
+        {modalView.booking && modalView.type === 'ticket' && (
+          <DigitalTicketCard booking={modalView.booking} compact />
+        )}
+        {modalView.booking && modalView.type === 'payment' && (() => {
+          const bk = modalView.booking;
+          const info = modalView.paymentInfo;
+          const badge = getPaymentBadgeMeta(info?.paymentStatus || bk.paymentStatus);
+          const mode = String(info?.paymentMode || bk.paymentMode || 'Demo').toUpperCase() === 'RAZORPAY' ? 'LIVE' : 'DEMO';
+          const attempts = info?.attempts || bk.paymentAttempts || [];
+          return (
+            <div className="space-y-4 text-sm text-ink-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-sand-100/80 p-4">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">Payment Status</p>
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className={`rounded-full border px-3 py-0.5 text-xs font-semibold ${badge.classes}`}>
+                      {badge.label}
+                    </span>
+                    <span className="rounded-full bg-ocean-900/10 px-2.5 py-0.5 text-[10px] font-bold text-ocean-900">
+                      {mode} MODE
+                    </span>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-400">Amount</p>
+                  <p className="font-editorial text-2xl font-semibold text-ocean-950">
+                    {formatCurrency(bk.pricing?.totalAmount || 0)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 rounded-2xl border border-ink-900/10 bg-ivory-50 p-4 text-xs">
+                <p><strong>Booking ID:</strong> {bk.bookingCode}</p>
+                <p><strong>Package:</strong> {bk.package?.title || bk.destinationName}</p>
+                <p><strong>Transaction ID:</strong> <span className="font-mono">{info?.transactionId || bk.razorpayPaymentId || 'Not assigned yet'}</span></p>
+                <p><strong>Order Reference:</strong> <span className="font-mono">{info?.orderId || bk.razorpayOrderId || '—'}</span></p>
+                <p><strong>Payment Method:</strong> {info?.paymentMethod || bk.paymentMethod || 'Demo'}</p>
+                {bk.refundStatus && bk.refundStatus !== 'None' && (
+                  <p><strong>Refund Status:</strong> {bk.refundStatus}</p>
+                )}
+                {mode === 'DEMO' && (
+                  <p className="pt-1 text-[11px] font-medium text-amber-800">
+                    Simulated DEMO transaction — no real money was transferred.
+                  </p>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-ink-900/10 p-4 text-xs">
+                <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-ink-400">
+                  Payment Attempt History ({attempts.length})
+                </p>
+                {attempts.length === 0 ? (
+                  <p className="text-ink-500">No payment attempts recorded for this booking yet.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {attempts.map((att, idx) => {
+                      const attBadge = getPaymentBadgeMeta(att.status);
+                      return (
+                        <li key={att._id || att.transactionId || idx} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sand-100/60 px-3 py-2">
+                          <div>
+                            <p className="font-mono text-[11px] font-semibold text-ocean-950">{att.transactionId}</p>
+                            <p className="text-[11px] text-ink-500">
+                              {att.paymentMethod || 'Demo'} · {formatDateTime(att.createdAt)}
+                            </p>
+                          </div>
+                          <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${attBadge.classes}`}>
+                            {attBadge.label}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                {badge.label !== 'SUCCESS' && bk.status !== 'Cancelled' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = bk;
+                      setModalView({ type: null, booking: null, paymentInfo: null });
+                      handlePayNow(target);
+                    }}
+                    className="rounded-full bg-gold-400 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-ocean-950"
+                  >
+                    {badge.label === 'FAILED' ? 'Retry Payment' : 'Pay Now'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setModalView({ type: null, booking: null, paymentInfo: null })}
+                  className="rounded-full bg-ocean-900 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-ivory-50"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {modalView.booking && modalView.type === 'details' && (
           <div className="space-y-4 text-sm text-ink-700">
             <div className="rounded-2xl bg-sand-100/70 p-4">
@@ -566,10 +884,15 @@ export default function DashboardBookingSections({
               </p>
             </div>
             <div className="space-y-1.5 rounded-2xl bg-sand-100/70 p-4 text-xs">
-              <p><strong>Payment Mode:</strong> {modalView.booking.paymentMode || 'Demo'}</p>
+              <p>
+                <strong>Payment Mode:</strong>{' '}
+                {String(modalView.booking.paymentMode || 'Demo').toUpperCase() === 'RAZORPAY'
+                  ? 'LIVE (Razorpay)'
+                  : `DEMO (${modalView.booking.paymentMethod || 'Demo'})`}
+              </p>
               <p><strong>Order Reference:</strong> {modalView.booking.razorpayOrderId || '—'}</p>
-              <p><strong>Transaction ID:</strong> {modalView.booking.razorpayPaymentId || '—'}</p>
-              <p><strong>Payment Status:</strong> {modalView.booking.paymentStatus}</p>
+              <p><strong>Transaction ID:</strong> <span className="font-mono">{modalView.booking.razorpayPaymentId || '—'}</span></p>
+              <p><strong>Payment Status:</strong> {getPaymentBadgeMeta(modalView.booking.paymentStatus).label}</p>
             </div>
             <div className="space-y-2 rounded-2xl border border-ink-900/10 p-4 text-xs">
               <div className="flex justify-between">
@@ -590,6 +913,22 @@ export default function DashboardBookingSections({
                 <span>Amount Paid</span>
                 <span>{formatCurrency(modalView.booking.pricing?.totalAmount || 0)}</span>
               </div>
+            </div>
+            <div className="flex justify-end gap-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-ocean-900 px-5 py-2 text-xs font-semibold uppercase tracking-wider text-ivory-50 hover:bg-ocean-800"
+              >
+                <Printer className="h-3.5 w-3.5" /> Download / Print Receipt
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalView({ type: null, booking: null, paymentInfo: null })}
+                className="rounded-full border border-ink-900/15 px-4 py-2 text-xs font-semibold uppercase tracking-wider text-ink-700"
+              >
+                Close
+              </button>
             </div>
           </div>
         )}

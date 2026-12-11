@@ -43,8 +43,12 @@ export function AuthProvider({ children }) {
         setUser(data.data);
         localStorage.setItem(USER_KEY, JSON.stringify(data.data));
       }
-    } catch {
-      persistSession(null, null);
+    } catch (err) {
+      // Only clear the stored session when the token is rejected by the server (401/403).
+      // Preserve session state if the backend/network is temporarily unreachable on reload.
+      if (err?.status === 401 || err?.status === 403) {
+        persistSession(null, null);
+      }
     } finally {
       setLoading(false);
     }

@@ -28,12 +28,13 @@ function sanitizeUser(user) {
 
 export const register = asyncHandler(async (req, res) => {
   const { name, email, password } = req.body;
-  const existing = await User.findOne({ email: email.toLowerCase() });
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = await User.findOne({ email: normalizedEmail });
   if (existing) throw new ApiError(409, 'An account with this email already exists');
 
   const user = await User.create({
-    name,
-    email: email.toLowerCase(),
+    name: name.trim(),
+    email: normalizedEmail,
     passwordHash: password,
     role: 'user',
     lastLoginAt: new Date(),
@@ -57,18 +58,21 @@ export const register = asyncHandler(async (req, res) => {
 
 export const adminRegister = asyncHandler(async (req, res) => {
   const { name, email, password, adminAccessCode } = req.body;
-  if (adminAccessCode !== env.adminRegistrationKey) {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (String(adminAccessCode || '').trim() !== env.adminRegistrationKey) {
     throw new ApiError(403, 'Invalid admin registration access code');
   }
 
-  const existing = await User.findOne({ email: email.toLowerCase() });
+  const existing = await User.findOne({ email: normalizedEmail });
   if (existing) throw new ApiError(409, 'An account with this email already exists');
 
   const adminUser = await User.create({
-    name,
-    email: email.toLowerCase(),
+    name: name.trim(),
+    email: normalizedEmail,
     passwordHash: password,
     role: 'admin',
+    isActive: true,
+    lastLoginAt: new Date(),
   });
 
   const token = signToken(adminUser._id, adminUser.role);
@@ -81,12 +85,20 @@ export const adminRegister = asyncHandler(async (req, res) => {
 
 export const login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
-  const user = await User.findOne({ email: email.toLowerCase() }).select('+passwordHash');
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
 
   if (!user || !(await user.comparePassword(password))) {
     throw new ApiError(401, 'Invalid email or password');
   }
-  if (!user.isActive) throw new ApiError(403, 'This account has been deactivated');
+  if (user.isActive === false) {
+    throw new ApiError(
+      403,
+      `This account has been blocked by an administrator.${
+        user.blockedReason ? ` Reason: ${user.blockedReason}` : ''
+      }`
+    );
+  }
 
   user.lastLoginAt = new Date();
   await user.save({ validateBeforeSave: false });
@@ -107,7 +119,8 @@ export const login = asyncHandler(async (req, res) => {
 
 export const adminLogin = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
-  const user = await User.findOne({ email: email.toLowerCase() }).select('+passwordHash');
+  const normalizedEmail = email.trim().toLowerCase();
+  const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
 
   if (!user || !(await user.comparePassword(password))) {
     throw new ApiError(401, 'Invalid admin credentials');
@@ -115,7 +128,14 @@ export const adminLogin = asyncHandler(async (req, res) => {
   if (user.role !== 'admin') {
     throw new ApiError(403, 'Admin privileges are required to sign in here');
   }
-  if (!user.isActive) throw new ApiError(403, 'This admin account has been deactivated');
+  if (user.isActive === false) {
+    throw new ApiError(
+      403,
+      `This admin account has been blocked.${
+        user.blockedReason ? ` Reason: ${user.blockedReason}` : ''
+      }`
+    );
+  }
 
   user.lastLoginAt = new Date();
   await user.save({ validateBeforeSave: false });
@@ -168,7 +188,7 @@ export const changePassword = asyncHandler(async (req, res) => {
 
 export const forgotPassword = asyncHandler(async (req, res) => {
   const { email } = req.body;
-  const user = await User.findOne({ email: email.toLowerCase() });
+  const user = await User.findOne({ email: email.trim().toLowerCase() });
 
   if (!user) {
     return sendSuccess(res, {
